@@ -76,8 +76,9 @@ proof on the Facebook Page** at `[MM:SS]` (Scene 4), the **remote edit** at `[MM
 
 ### Justification (anchored in code)
 
-This permission powers the user's ability to see **both what their posts are and how they
-performed** — the two sides of a social scheduler that Meta asked us to demonstrate.
+This permission powers the user's ability to see **what their posts are** and to read the
+**post-level likes and comments** — the two sides of a social scheduler that Meta asked us
+to demonstrate.
 
 **(1) The app shows the user the content of their published Facebook posts.** The
 **Posts** screen (`/posts`) renders each published post with its text (`post.content`),
@@ -87,42 +88,37 @@ To keep this list truthful, Postio also reconciles status against Facebook with
 `syncPostStatus` / `syncPublishedPosts` (`GET /{external_id}?fields=id`), so a post that was
 deleted on the Page side is flagged in the UI rather than shown as live.
 
-**(2) The app reads and renders engagement metrics per post.** On the **Analytics** page
-(`/analytics`) the user explicitly presses **Sync Analytics**, and `syncAnalyticsInsights`
-(`src/app/[locale]/(dashboard)/analytics/actions.ts`) calls the Graph API **v26.0**
-insights endpoint per published post. Facebook Page-post metrics (verified in the Graph API
-Explorer for v26.0, requires the explicit `period=lifetime`):
+**(2) The app reads the post's likes and comments from the post node.** On the **Analytics**
+page (`/analytics`) the user explicitly presses **Sync Analytics**, and
+`syncAnalyticsInsights` (`src/app/[locale]/(dashboard)/analytics/actions.ts`) calls, with
+the user's own Page token:
 
 ```
-GET /{external_id}/insights?metric=post_clicks,post_total_media_view_unique,post_media_view&period=lifetime
+GET /{external_id}?fields=id,likes.summary(total_count).limit(0),comments.summary(total_count).limit(0)
 ```
 
-Instagram media-level insights (per published IG media node — the app extracts the
-`media_id` from the stored `"shortcode|media_id"` external id):
-
-```
-GET /{media_id}/insights?metric=reach,likes,comments,shares,saved,total_interactions
-```
+These are **post-level** counts only. The app does **not** read comment contents or
+comment-level reactions/likes. Facebook Page **insights** (reach, clicks) are a separate
+permission (`read_insights`); Instagram media insights are under
+`instagram_manage_insights` — see the sections below.
 
 The returned values are rendered in `analytics-dashboard.tsx` as:
 
-- **Metric cards** — Reach (impressions), Engagements, Engagement Rate, Total Likes,
-  Total Comments, Total Shares, Clicks, and Saves (each guarded with `?? 0`, clean zeros =
-  no broken charts).
-- **Performance Over Time** — area chart over 7 / 30 / 90 days.
-- **Top Performing Posts** — the user's best posts with their impressions, engagements,
-  likes and shares.
-- **Posts by Tag** — how the user's internally labelled posts perform.
+- **Metric cards** — Total Likes and Total Comments (post-level), alongside the other
+  networks' metrics.
+- **Top Performing Posts** — the user's posts with their post-level likes and comments.
 
-The sync is always triggered by the explicit **Sync** button; there is no background polling.
+The sync is always triggered by the explicit **Sync Analytics** button; there is no
+background polling.
 
 **User Experience**: This is the core value of the app. The creator opens Analytics and
-sees exactly which posts resonated and compares periods, instead of publishing into a vacuum.
+sees which posts resonated and compares periods, instead of publishing into a vacuum.
 Without this permission Postio would be a write-only tool with no feedback loop.
 
-**Data accessed**: Read-only. Only engagement metrics of the user's own Page posts plus the
-status/content reconciliation of those same posts. The app never reads follower lists,
-individual profiles, messages, or other Pages.
+**Data accessed**: Read-only post-level likes and comments for the user's own published
+Page posts, plus the status/content reconciliation of those same posts. No comment contents,
+no comment-level reactions, no follower lists, no individual profiles, no messages, no other
+Pages. Insights metrics are covered by `read_insights` / `instagram_manage_insights`.
 
 **Timestamp**: demonstrable at `[MM:SS]` (Scene 8 – Analytics real data) and at `[MM:SS]`
 (Scene 7 – post content in the app UI).

@@ -3,6 +3,7 @@
 import { createClient, createAdminClient } from "@/lib/supabase/server";
 import { getValidYouTubeAccessToken } from "@/lib/actions/publish-youtube";
 import { logger } from "@/lib/logger";
+import { buildFacebookMetrics, isThrottled } from "@/lib/analytics-sync-logic";
 
 /**
  * Fetch a breakdown of posts by internal tags for the analytics page.
@@ -281,7 +282,7 @@ function hasNonZeroData(existing: AnalyticsMetrics): boolean {
  * so a flaky API response never wipes real numbers. Fresh targets (no row
  * yet) are always written, even with zeros.
  */
-export async function syncAnalyticsInsights(): Promise<{
+export async function syncAnalyticsInsights(force = false): Promise<{
   success: boolean;
   data?: { synced: number; skipped: number; errors: number };
   error?: string;
@@ -345,8 +346,8 @@ export async function syncAnalyticsInsights(): Promise<{
     accountById.set(acc.id, acc as SocialAccountRow);
   }
 
-  // B3: Throttle — skip items synced < 60 min ago
-  const THROTTLE_MS = 60 * 60 * 1000;
+  // B3: Throttle — skip items synced < 60 min ago unless the user forced a
+  // manual sync from the "Sync Analytics" button (force = true).
 
   let synced = 0;
   let skipped = 0;
@@ -361,9 +362,8 @@ export async function syncAnalyticsInsights(): Promise<{
   const updatedRows = new Set<string>();
 
   for (const pp of ppRows as PostPlatformRow[]) {
-    // B3: Throttle check
-    const lastSyncMs = pp.last_sync_at ? new Date(pp.last_sync_at).getTime() : 0;
-    if (Date.now() - lastSyncMs < THROTTLE_MS) {
+    // B3: Throttle check (manual sync passes force=true and bypasses it)
+    if (isThrottled(pp.last_sync_at, Date.now(), force)) {
       skipped++;
       continue;
     }
@@ -701,32 +701,24 @@ async function fetchMetaInsights(params: {
   // fetchFacebookPostEngagement above, verified live against v26.0).
   const engagement = await fetchFacebookPostEngagement({ accessToken, nodeId });
 
-  if (!insightsOk && !engagement) {
+  // A failed likes/comments request must not be stored as false zeros. If the
+  // post node is unreadable, skip the whole target and leave existing data
+  // untouched (the caller logs the skip).
+  const facebookMetrics = buildFacebookMetrics(
+    engagement,
+    metricMap.get("post_total_media_view_unique") ?? 0,
+    metricMap.get("post_clicks") ?? 0,
+  );
+
+  if (!facebookMetrics) {
     logger.error(
-      `[Analytics] Facebook: nothing readable for post ${nodeId} (insights empty/failed AND engagement fields failed)` +
-        ` — write skipped so real numbers are never overwritten with zeros.`
+      `[Analytics] Facebook: engagement (likes/comments) unreadable for post ${nodeId}` +
+        ` — row skipped so real numbers are never overwritten with zeros.`
     );
     return null;
   }
 
-  const likes = engagement?.likes ?? 0;
-  const comments = engagement?.comments ?? 0;
-  // No supported FB field/edge for share counts on v26.0 (`shares`, `reactions`
-  // and `sharedposts` all fail with #100 "nonexisting field") → stays 0.
-  const shares = 0;
-
-  return {
-    impressions: metricMap.get("post_total_media_view_unique") ?? 0,
-    // `post_media_view` (media views) is unavailable for Page posts without
-    // insight access, so "engagements" uses the same meaning as IG's
-    // `total_interactions`: real interactions on the post.
-    engagements: likes + comments + shares,
-    likes,
-    comments,
-    shares,
-    clicks: metricMap.get("post_clicks") ?? 0,
-    saves: 0,
-  };
+  return facebookMetrics;
 }
 
 // ============================================================

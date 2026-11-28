@@ -101,7 +101,8 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
 
   const handleSync = async () => {
     setSyncing(true);
-    const result = await syncAnalyticsInsights();
+    // The user explicitly pressed "Sync Analytics": bypass the 60-min throttle.
+    const result = await syncAnalyticsInsights(true);
     setSyncing(false);
     if (result.success && result.data) {
       toast.success(

@@ -165,7 +165,7 @@ export default async function CalendarPage({
           // Auto-Queue
           addToQueue: t("addToQueue"),
           queueLoading: t("queueLoading"),
-          queuedSuccess: t("queuedSuccess"),
+          queuedSuccess: t.raw("queuedSuccess"),
           // Publish toasts
           publishSuccess: t("publishSuccess"),
           publishFailed: t("publishFailed"),

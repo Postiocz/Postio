@@ -3,6 +3,7 @@ import {
   ANALYTICS_THROTTLE_MS,
   buildFacebookMetrics,
   isThrottled,
+  sumCommentLikes,
 } from "./analytics-sync-logic";
 
 describe("isThrottled", () => {
@@ -61,5 +62,38 @@ describe("buildFacebookMetrics", () => {
       likes: 5,
       comments: 2,
     });
+  });
+});
+
+describe("sumCommentLikes", () => {
+  it("returns 0 for empty or missing pages", () => {
+    expect(sumCommentLikes([])).toBe(0);
+    expect(sumCommentLikes(null)).toBe(0);
+    expect(sumCommentLikes(undefined)).toBe(0);
+  });
+
+  it("sums top-level comment likes", () => {
+    expect(sumCommentLikes([{ like_count: 1 }, { like_count: 2 }])).toBe(3);
+  });
+
+  it("includes nested Facebook comments and Instagram replies", () => {
+    expect(
+      sumCommentLikes([
+        { like_count: 1, comments: { data: [{ like_count: 2 }] } },
+        { like_count: 0, replies: { data: [{ like_count: 3 }] } },
+      ]),
+    ).toBe(6);
+  });
+
+  it("ignores missing, invalid and negative counts", () => {
+    expect(
+      sumCommentLikes([
+        {},
+        { like_count: null },
+        { like_count: Number.NaN },
+        { like_count: -5 },
+        { like_count: 1 },
+      ]),
+    ).toBe(1);
   });
 });

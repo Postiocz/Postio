@@ -77,3 +77,28 @@ export function buildFacebookMetrics(
     saves: 0,
   };
 }
+
+/** One Graph API comment node (Facebook `comments` or Instagram `replies`). */
+export type CommentLikeNode = {
+  like_count?: number | null;
+  comments?: { data?: CommentLikeNode[] | null } | null;
+  replies?: { data?: CommentLikeNode[] | null } | null;
+};
+
+/**
+ * Recursively sums `like_count` over a Graph API comments page, including
+ * nested replies. Missing, invalid or negative counts are ignored.
+ */
+export function sumCommentLikes(nodes: CommentLikeNode[] | null | undefined): number {
+  if (!Array.isArray(nodes)) return 0;
+
+  let total = 0;
+  for (const node of nodes) {
+    const likes = Number(node?.like_count ?? 0);
+    if (Number.isFinite(likes) && likes > 0) total += likes;
+
+    total += sumCommentLikes(node?.comments?.data);
+    total += sumCommentLikes(node?.replies?.data);
+  }
+  return total;
+}

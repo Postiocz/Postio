@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AnimatePresence, motion } from "framer-motion";
-import { Trash2, Edit, Clock, FileText, Play, RotateCcw, AlertTriangle, Check, X, Eye, Heart, CheckSquare, Square } from "lucide-react";
+import { Trash2, Edit, Clock, FileText, Play, RotateCcw, AlertTriangle, Check, X, Eye, Heart, MessageCircle, ThumbsUp, CheckSquare, Square } from "lucide-react";
 import { formatCompactNumber } from "@/lib/format";
 import type { AnalyticsSummary } from "@/lib/analytics-summary";
 import { platformIconFor } from "@/components/ui/social-icons";
@@ -711,15 +711,37 @@ export function PostCard({
               </span>
             )}
             {post.status === "published" && post.analytics && (
-              <span className="ml-auto inline-flex items-center gap-3 rounded-full border border-black/5 dark:border-white/10 bg-black/[0.03] dark:bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                <span className="flex items-center gap-1">
+              <span className="ml-auto inline-flex items-center gap-2.5 rounded-full border border-black/5 dark:border-white/10 bg-black/[0.03] dark:bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                <span
+                  className="flex items-center gap-1"
+                  title={tv("analyticsImpressions", {}, "Impressions")}
+                >
                   <Eye className="h-3 w-3" />
                   {formatCompactNumber(post.analytics.impressions)}
                 </span>
-                <span className="flex items-center gap-1">
+                <span
+                  className="flex items-center gap-1"
+                  title={tv("analyticsLikes", {}, "Likes")}
+                >
                   <Heart className="h-3 w-3" />
-                  {formatCompactNumber(post.analytics.engagements)}
+                  {formatCompactNumber(post.analytics.likes)}
                 </span>
+                <span
+                  className="flex items-center gap-1"
+                  title={tv("analyticsComments", {}, "Comments")}
+                >
+                  <MessageCircle className="h-3 w-3" />
+                  {formatCompactNumber(post.analytics.comments)}
+                </span>
+                {post.analytics.comment_likes > 0 && (
+                  <span
+                    className="flex items-center gap-1"
+                    title={tv("analyticsCommentLikes", {}, "Likes on comments")}
+                  >
+                    <ThumbsUp className="h-3 w-3" />
+                    {formatCompactNumber(post.analytics.comment_likes)}
+                  </span>
+                )}
               </span>
             )}
             {readyTwitterRow && (

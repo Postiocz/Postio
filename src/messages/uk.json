@@ -368,6 +368,10 @@
   },
   "posts": {
     "title": "Публікації",
+    "analyticsImpressions": "Покази",
+    "analyticsLikes": "Вподобайки",
+    "analyticsComments": "Коментарі",
+    "analyticsCommentLikes": "Вподобайки коментарів",
     "todoTitle": "До виконання",
     "manualReminder": "Ручне нагадування",
     "markPublished": "Позначити як опубліковане",

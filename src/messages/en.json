@@ -368,6 +368,10 @@
   },
   "posts": {
     "title": "Posts",
+    "analyticsImpressions": "Impressions",
+    "analyticsLikes": "Likes",
+    "analyticsComments": "Comments",
+    "analyticsCommentLikes": "Likes on comments",
     "todoTitle": "To do",
     "manualReminder": "Manual reminder",
     "markPublished": "Mark as published",

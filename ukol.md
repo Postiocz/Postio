@@ -294,3 +294,29 @@ scope = "openid profile email w_member_social r_member_postAnalytics"
 ### 🌐 Server-side české chybové stringy v publish.ts (střední priorita)
 
 **Kontext (2026-09-28):** `src/lib/actions/publish.ts` a související server actions vracejí natvrdo české chybové stringy (např. „Chybí propojený Instagram účet (platform_id / access_token).", „Neplatná URL média (po sanitizaci)...", „Pouze publikované příspěvky lze editovat na sociální síti."). Tyto se přes `result.error` zobrazují uživateli jako `toast.error(msg)` – v EN/UK se tedy zobrazí čeština. Větší zásah: vyžaduje buď chybové kódy (errorCode) a lokalizaci na klientu, nebo návrat lokalizovaného textu. Klient už má `resolvePublishErrorMessage` / `resolveLocalizedPublishError` pro část chyb (TikTok errorCode) – rozšířit na ostatní.
+
+### 🛡️ TikTok Direct Post – otevřené body po nasazení edge funkce (2026-11-07)
+
+**Kontext (2026-11-07):** Po sloučení PR #22–#25 a nasazení edge funkce `process-scheduled-posts` (verze 74) zbyly tyto body; detaily v `CHANGELOG.md` (záznam „TikTok Direct Post UX…“).
+
+1. **Polling 60 s** – u plánované cesty zkrátit čekání na `PUBLISH_COMPLETE` (dnes max 3 min uvnitř jednoho běhu cronu) a dořešit navazující stav, aby řádky nezůstávaly viset v `publishing` (cron vybírá jen `scheduled`).
+2. **Zobrazení `publish_error`** – v kartě plánovaného/publikovaného postu (dnes jen badge `failed`); použít existující `resolvePublishErrorMessage`.
+3. **Fallback viditelnosti v `publish-tiktok.ts`** – okamžitá cesta pořád tiše padá na `PUBLIC_TO_EVERYONE`/`MUTUAL_FOLLOW_FRIENDS`, když uložená volba není v `privacy_level_options`; edge už vrací chybu. Srovnat.
+4. **`reveal.tsx` hydration** – stejný vzorec jako opravený `post-preview` (`initial` závisí na `useReducedMotion`), dnes utlumený `suppressHydrationWarning`.
+5. **Vynucení Music Usage Confirmation** – ověřit, že souhlas drží na všech vrstvách (formuláře → metadata → server), ne jen v UI.
+6. **Přepnutí sandbox → produkční klíče** – až po schválení auditu, a to ve Vercelu i v Supabase secrets zároveň (jinak má Next a edge jinou appku a refresh tokenů v cronu selže).
+
+**Doplňující zjištění (audit 2026-11-22):**
+
+1. **V Supabase edge secrets chybí `TIKTOK_CLIENT_KEY` a `TIKTOK_CLIENT_SECRET`** (zjištěno přes `supabase secrets list`). Plánovaná cesta proto nemůže obnovit access token a funguje jen s čerstvým tokenem. Chybí také `NEXT_PUBLIC_APP_URL`, `TIKTOK_FORCE_PRIVATE_POSTS` i `VERCEL_ENV`; existuje jen `CRON_SECRET`.
+2. **DB dotazy na `social_accounts` a `post_platforms` (2026-11-22) timeoutovaly** – snapshot z kroku 1 plánu přepnutí klíčů provést až po ověření zdraví DB (Supabase Dashboard → Database → Locks/Logs). Bez snapshotu neřešit slučování `account_id` ani mazání starých účtů.
+3. **Scheduler edge funkce je externí: cron-job.org** (ne pg_cron). Při přepnutí klíčů a testech plánované cesty ho pozastavit a obnovit mimo okno změny secrets.
+
+### 🛡️ Ochrana dat po auditu TikTok (2026-11-07)
+
+**Kontext (2026-11-07):** Při ověřování textu pro TikTok audit se ukázalo, že klientské komponenty načítají celý `social_accounts.metadata`, a tím se do prohlížeče dostanou i tokeny (TikTok `refresh_token`, Facebook Page `access_token`, YouTube `refresh_token`).
+
+1. **Tokeny v `metadata` čitelné v prohlížeči** – `src/components/edit-post-dialog.tsx:1029-1030` a `src/components/preview-dialog.tsx:165-166` dělají `select(..., metadata)` browser klientem, ale používají jen `metadata.creator_info_cache.creator_username` (handle do odkazu/náhledu). Nejmenší oprava: přesunout čtení do server action (vrací jen handle); alternativa je vybrat jen JSON podcestu, pokud ji použitá verze PostgREST v `select` podporuje. Větší varianta: tokeny přesunout z `metadata` do samostatného sloupce a odebrat SELECT na úrovni sloupců roli `authenticated` (column-level grants) – pak je nevydá ani omylem široký select.
+2. **Chybí odpojení TikTok účtu včetně smazání tokenů** – v kódu není žádná akce ani UI, která by mazala `social_accounts` (opětovné připojení dělá jen `upsert`), takže tokeny zůstávají až do smazání celého účtu Postio.
+3. **Soubory ve Storage se nemažou při smazání postu ani účtu** – objekty v bucketu `post-media` zůstávají; DB řádky zmizí kaskádou, soubory ne.
+4. **Smazání účtu nemaže `auth.users`** – `deleteAccount` maže jen `public.users` (a kaskády), přihlašovací identita v Supabase Auth zůstává.

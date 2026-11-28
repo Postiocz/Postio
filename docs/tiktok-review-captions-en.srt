@@ -9,8 +9,7 @@ Sign in to Postio with email or Google.
 
 3
 00:00:20,000 --> 00:00:40,000
-This account is pre-authorized for the TikTok
-sandbox (BETA reviewer access).
+This is the reviewer account for the TikTok sandbox.
 
 4
 00:00:40,000 --> 00:00:50,000

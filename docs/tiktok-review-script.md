@@ -24,7 +24,7 @@
 2. Sign in with **e-mail and password** (demo credentials from the submission notes)
    or **Google OAuth**.
 3. The **Dashboard** opens. On-screen text:
-   "This account is pre-authorized for the TikTok sandbox (BETA reviewer access)."
+   "This is the reviewer account for the TikTok sandbox."
 4. Switch the locale switcher to **English**, if it is not already selected.
 
 > UI note: TikTok/Facebook/Instagram are sandbox platforms behind a **Launch Guard**.

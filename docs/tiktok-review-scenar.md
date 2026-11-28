@@ -50,7 +50,7 @@
    vlevo, vizuální panel vpravo).
 2. Přihlas se e-mailem + heslem (demo přihlašovací údaje ze submission notes) nebo Google OAuth.
 3. Otevře se **Dashboard**. Titulek:
-   „This account is pre-authorized for the TikTok sandbox (BETA reviewer access)."
+   „This is the reviewer account for the TikTok sandbox."
 4. Přepni locale switcher na **English**, pokud není.
 
 > UI poznámka: TikTok/Facebook/Instagram jsou sandbox platformy za **Launch Guardem**.

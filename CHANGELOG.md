@@ -3,6 +3,19 @@
 > Všechny podstatné změny v projektu Postio jsou zapisovány do tohoto souboru.
 > Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+### 🛡️ TikTok Direct Post UX: chybový stav, parita plánované cesty a nasazení edge funkce ✅
+
+- **Kontext**: Příprava na audit TikTok Direct Post. Plánovaná cesta (edge funkce `process-scheduled-posts`) měla vlastní Deno port publikačního flow a obcházela UX pravidla okamžité cesty (`publish-tiktok.ts`) – chybějící viditelnost tiše doplňovala fallbackem na veřejnou a brand flagy neposílala vůbec.
+- **Změny**:
+  - ✅ **PR #22 (`5a86395`)** – chybový stav `creator_info` místo věčného „Načítám…" (hláška „zkuste to později" + publikace zůstává blokovaná), reload `creator_info` při přepnutí TikTok účtu a serverová kontrola délky videa proti `max_video_post_duration_sec` před `video/init`.
+  - ✅ **PR #23 (`8e0e9d4`)** – oprava hydration mismatch v `post-preview.tsx`: `initial` je konstantní (server neumí vyhodnotit `prefers-reduced-motion`), reduced motion jen zkracuje `transition`.
+  - ✅ **PR #24 (`74b3c3b`)** – parita plánované TikTok cesty v edge funkci: nový modul `tiktok-logic.ts`; chybějící viditelnost = tvrdá chyba bez tichého fallbacku na veřejnou; brand flagy v `post_info` (branded content nikdy privátní, private-only retry ho nezprivatizuje); interakce = volba uživatele OR omezení tvůrce; kontrola délky a typu souboru; srozumitelný `publish_error` místo surového `code: message`; 27 testů.
+  - ✅ **PR #25 (`bc23c23`)** – import `"./tiktok-logic.ts"` s příponou + `allowImportingTsExtensions` v `tsconfig.json`, protože Supabase bundler neřeší import bez přípony (deploy padal na „Module not found").
+- **Nasazení**: Edge funkce `process-scheduled-posts` nasazena zvlášť (`npx supabase functions deploy process-scheduled-posts --project-ref rfgortcdptfmmonsqjtp --no-verify-jwt`) – **verze 74**, 2026-11-07 11:51 UTC; nahrán `index.ts` i `tiktok-logic.ts` (testovací soubor se nenasazuje).
+- **Ověření**: `npx tsc --noEmit` ✅, `npx vitest run` 56/56 ✅, `npx -y deno test supabase/functions/process-scheduled-posts/tiktok-logic_test.ts` 27/27 ✅ (už bez `--unstable-sloppy-imports`), `npx eslint` ✅, `npm run build` ✅.
+- **Ruční test (2026-11-07)**: okamžité publikování (Only me) → Published, na TikToku Private, komentáře vypnuté; plánované publikování (Schedule, Only me) po deployi verze 74 prošlo bez chyb; testovací video smazáno z TikToku i z aplikace.
+- **Poznámka**: otevřené body (polling 60 s, zobrazení `publish_error` v kartě, fallback viditelnosti v `publish-tiktok.ts`, `reveal.tsx` hydration, ověření vynucení Music Usage Confirmation, přepnutí sandbox → produkční klíče až po schválení auditu ve Vercelu i Supabase secrets zároveň) jsou zapsané v `ukol.md`.
+
 ### 🌐 i18n titulek karty (metadata) podle locale – title/description + `<html lang>` ✅
 
 - **Kontext**: Na `/en` zůstal titulek karty prohlížeče česky ("Postio – Tvůj chytrý AI plánovač sociálních sítí"). Kořenový `layout.tsx` měl staticky česky `title`/`description`, `[locale]/layout.tsx` nastavoval jen OpenGraph/Twitter a `<html lang="cs">` bylo natvrdo.
@@ -84,15 +97,3 @@
   - ✅ Schedule: opraven reálný bug – klíč `queuedSuccess` byl duplikovaný s oposným placeholderem (`posts` = `__DATE__`, `calendar` = `{date}`) → **datum se v toastě nezobrazoval**. Sjednoceno na ICU `{date}` v obou namespacech; `posts/new` napojen na `t("queuedSuccess", { date })`, calendar na `.replace("{date}")`. Formátování datumu v `posts/new` sjednoteno na vzor `cs-CZ`/`uk-UA` (dříve neplatný tag `cs-CS`).
   - ✅ 2 budoucí úkoly zapsané do `ukol.md` (čištění mrtvých českých fallbacků `?? "…"` v publish flow; server-side české chybové stringy v `publish.ts`).
 - **Ověření**: `tsc --noEmit` ✅ (0 chyb) + `npm run build` ✅ (EXIT=0), JSON validní a shodný ve 3 localech (258 posts / 133 calendar), grep bez zbytého toast bez `t()` v publish flow.
-
-### 🌐 Delete modály (koš) – plný i18n převod obou dialogů (Bug #2, KROK 1+2+3) ✅
-
-- **Kontext**: Bug #2 z ukol.md – delete modály (`DeletePostDialog` + `SmartDeleteDialog`) měly natvrdo česky texty, EN/UK chyběly.
-- **Změny (KROK 1)**:
-  - ✅ 30 nových klíčů v `posts` namespace (cs/en/uk): `deleteDialogDescNoPlatform`/`LinkedinOnly`/`Mixed`/`Selective`, `deleteDialogLoading`, `deleteFromAccount` ({account}), `manualDeletion`, `deleteFromApp`, `deleteKeepNote`, `deleting`, `confirmDeleteButton`, `smartDeleteDialogTitle`/`Desc`, `smartDeleteKeepDraft`/`Hint`, `smartDeleteDeleteApp`/`Hint`, `smartDeletePermanently`, `smartDeleteAuto`/`Hint`, `smartDeleteAutoOptionNever|3d|7d|30d|365d`, `smartDeleteInProgress`.
-  - 🛠️ Odchylka od plánu: klíč `confirmDelete` kolizoval s existujícím („Opravdu chcete smazat tento příspěvek?") → tlačítko „Potvrdit smazání" dostalo vlastní `confirmDeleteButton`.
-- **Změny (KROK 2)**:
-  - ✅ `DeletePostDialog` – hardcoded čeština → `t("...")`: titulek `deletePost`, 4 větve `descriptionText`, `deleteDialogLoading`, `deleteFromAccount` ({account}), `manualDeletion`, `deleteFromApp`, `deleteKeepNote`, `cancel`, `deleting`, `confirmDeleteButton`. Zároveň opraveny překlepy „příspěběk" → „příspěvek" (texty teď žijí v cs.json).
-- **Změny (KROK 3)**:
-  - ✅ `SmartDeleteDialog` – `useTranslations("posts")` + hardcoded čeština → `t(...)`: `smartDeleteDialogTitle`/`Desc`, `smartDeleteKeepDraft`/`Hint`, `smartDeleteDeleteApp`/`Hint`, `smartDeleteAuto`/`Hint`, `smartDeleteAutoOptionNever|3d|7d|30d|365d`, `smartDeletePermanently`, `smartDeleteInProgress`, `cancel`. `AUTO_DELETE_LABELS` (natvrdo české) nahrazeno mapováním `AUTO_DELETE_KEYS` → `t(AUTO_DELETE_KEYS[option])`.
-- **Ověření**: JSON validní ve 3 localech (255 klíčů shodně) + `npx tsc --noEmit` ✅ (exit 0) po KROKU 2 i KROKU 3. Celý Bug #2 hotový, čeká na schválení + commit.

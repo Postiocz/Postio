@@ -5,6 +5,7 @@ export type AnalyticsSummary = {
   engagements: number;
   likes: number;
   comments: number;
+  shares: number;
   comment_likes: number;
 };
 
@@ -14,6 +15,7 @@ export type AnalyticsSummaryRow = {
   engagements: number | null;
   likes: number | null;
   comments: number | null;
+  shares: number | null;
   comment_likes: number | null;
 };
 
@@ -34,6 +36,7 @@ export function aggregateAnalyticsRows(
     const engagements = row.engagements ?? 0;
     const likes = row.likes ?? 0;
     const comments = row.comments ?? 0;
+    const shares = row.shares ?? 0;
     const commentLikes = row.comment_likes ?? 0;
 
     const cur = result.get(row.post_id);
@@ -43,6 +46,7 @@ export function aggregateAnalyticsRows(
         engagements: cur.engagements + engagements,
         likes: cur.likes + likes,
         comments: cur.comments + comments,
+        shares: cur.shares + shares,
         comment_likes: cur.comment_likes + commentLikes,
       });
     } else {
@@ -51,6 +55,7 @@ export function aggregateAnalyticsRows(
         engagements,
         likes,
         comments,
+        shares,
         comment_likes: commentLikes,
       });
     }

@@ -7,6 +7,7 @@ function row(overrides: Partial<AnalyticsSummaryRow> & { post_id: string }): Ana
     engagements: 0,
     likes: 0,
     comments: 0,
+    shares: 0,
     comment_likes: 0,
     ...overrides,
   };
@@ -19,8 +20,8 @@ describe("aggregateAnalyticsRows", () => {
 
   it("sums per-target rows into one summary per post", () => {
     const result = aggregateAnalyticsRows([
-      row({ post_id: "p1", impressions: 10, engagements: 2, likes: 1, comments: 1, comment_likes: 1 }),
-      row({ post_id: "p1", impressions: 5, engagements: 3, likes: 2, comments: 1, comment_likes: 0 }),
+      row({ post_id: "p1", impressions: 10, engagements: 2, likes: 1, comments: 1, shares: 1, comment_likes: 1 }),
+      row({ post_id: "p1", impressions: 5, engagements: 3, likes: 2, comments: 1, shares: 2, comment_likes: 0 }),
     ]);
 
     expect(result.get("p1")).toEqual({
@@ -28,6 +29,7 @@ describe("aggregateAnalyticsRows", () => {
       engagements: 5,
       likes: 3,
       comments: 2,
+      shares: 3,
       comment_likes: 1,
     });
   });
@@ -44,8 +46,8 @@ describe("aggregateAnalyticsRows", () => {
 
   it("treats null and missing comment_likes as 0", () => {
     const result = aggregateAnalyticsRows([
-      row({ post_id: "p1", likes: 2, comments: 1, comment_likes: null }),
-      { post_id: "p1", impressions: null, engagements: null, likes: null, comments: null, comment_likes: null },
+      row({ post_id: "p1", likes: 2, comments: 1, shares: null, comment_likes: null }),
+      { post_id: "p1", impressions: null, engagements: null, likes: null, comments: null, shares: null, comment_likes: null },
     ]);
 
     expect(result.get("p1")).toEqual({
@@ -53,6 +55,7 @@ describe("aggregateAnalyticsRows", () => {
       engagements: 0,
       likes: 2,
       comments: 1,
+      shares: 0,
       comment_likes: 0,
     });
   });

@@ -23,6 +23,7 @@ import {
   MousePointerClick,
   Bookmark,
   TrendingUp,
+  Zap,
   CalendarDays,
   RefreshCw,
   ChevronDown,
@@ -278,7 +279,7 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
     {
       label: t("engagements"),
       value: totals.engagements.toLocaleString(),
-      icon: Heart,
+      icon: Zap,
       gradient: "from-purple-500 to-pink-500",
       glowColor: "rgba(168,85,247,0.15)",
     },
@@ -292,7 +293,7 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
     {
       label: t("totalLikes"),
       value: totals.likes.toLocaleString(),
-      icon: MessageCircle,
+      icon: Heart,
       gradient: "from-rose-500 to-red-500",
       glowColor: "rgba(244,63,94,0.15)",
     },

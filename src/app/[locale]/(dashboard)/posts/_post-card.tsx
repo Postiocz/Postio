@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AnimatePresence, motion } from "framer-motion";
-import { Trash2, Edit, Clock, FileText, Play, RotateCcw, AlertTriangle, Check, X, Eye, Heart, MessageCircle, ThumbsUp, CheckSquare, Square } from "lucide-react";
+import { Trash2, Edit, Clock, FileText, Play, RotateCcw, AlertTriangle, Check, X, Eye, Heart, MessageCircle, ThumbsUp, Repeat, CheckSquare, Square } from "lucide-react";
 import { formatCompactNumber } from "@/lib/format";
 import type { AnalyticsSummary } from "@/lib/analytics-summary";
 import { platformIconFor } from "@/components/ui/social-icons";
@@ -733,15 +733,20 @@ export function PostCard({
                   <MessageCircle className="h-3 w-3" />
                   {formatCompactNumber(post.analytics.comments)}
                 </span>
-                {post.analytics.comment_likes > 0 && (
-                  <span
-                    className="flex items-center gap-1"
-                    title={tv("analyticsCommentLikes", {}, "Likes on comments")}
-                  >
-                    <ThumbsUp className="h-3 w-3" />
-                    {formatCompactNumber(post.analytics.comment_likes)}
-                  </span>
-                )}
+                <span
+                  className="flex items-center gap-1"
+                  title={tv("analyticsCommentLikes", {}, "Likes on comments")}
+                >
+                  <ThumbsUp className="h-3 w-3" />
+                  {formatCompactNumber(post.analytics.comment_likes)}
+                </span>
+                <span
+                  className="flex items-center gap-1"
+                  title={tv("analyticsShares", {}, "Shares")}
+                >
+                  <Repeat className="h-3 w-3" />
+                  {formatCompactNumber(post.analytics.shares)}
+                </span>
               </span>
             )}
             {readyTwitterRow && (

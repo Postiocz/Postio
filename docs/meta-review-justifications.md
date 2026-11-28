@@ -285,7 +285,7 @@ profile/media content. The app does not request `instagram_manage_messages`,
 4. Open the live Page and IG profile in a second tab and watch the post appear.
 5. Edit the caption in the edit dialog and, from **Posts** (`/posts`), refresh with the
    "**Aktualizovat na sítích**" action; then delete it. Observe the live FB page.
-6. Open **Analytics** (`/analytics`) and press **Sync Insights** to render the engagement
+6. Open **Analytics** (`/analytics`) and press **Sync Analytics** to render the engagement
    metrics (Reach, Engagements, Likes, Comments, Shares) of the published posts.
 
 **Consent dialog (Facebook Login for Business) — permissions the reviewer sees and grants**

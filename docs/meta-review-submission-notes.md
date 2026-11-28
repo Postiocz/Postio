@@ -28,6 +28,10 @@ used strictly for the user's own accounts:
   plus the **aggregate like count on those comments**
   (`GET /{external_id}/comments?fields=like_count,comments.limit(100){like_count}`).
   No comment text or author data is stored.
+- **`pages_read_user_content`** — read **only the aggregate like count** on comments left
+  by users on the user's own Page posts
+  (`GET /{post_id}/comments?fields=like_count,comments.limit(100){like_count}`).
+  No comment text, no author data, and no create/delete/hide/reply actions.
 - **`read_insights`** — read Facebook Page post insights
   (`GET /{external_id}/insights?metric=post_clicks,post_total_media_view_unique,post_media_view&period=lifetime`)
   and render Reach/impressions and Clicks on the user's **Analytics** page.
@@ -46,11 +50,11 @@ used strictly for the user's own accounts:
 All analytics reads happen only when the user presses **Sync Analytics**; there is no
 background polling.
 
-In the consent dialog (Facebook Login for Business) the user is shown **all 9 requested
+In the consent dialog (Facebook Login for Business) the user is shown **all 10 requested
 permissions**: `business_management`, `instagram_basic`, `instagram_content_publish`,
 `instagram_manage_comments`, `instagram_manage_insights`, `pages_show_list`,
-`pages_read_engagement`, `pages_manage_posts` ("Create, edit and delete posts on your
-Pages"), and `read_insights`.
+`pages_read_engagement`, `pages_read_user_content`, `pages_manage_posts` ("Create, edit
+and delete posts on your Pages"), and `read_insights`.
 
 The screencast demonstrates the complete flow end-to-end: [VIDEO_URL] — login → connect →
 create + publish → live proof on the Facebook Page and Instagram feed → edit the live post
@@ -98,7 +102,7 @@ settings).
    real engagement metrics (Reach, Engagements, Likes, Comments, Shares) of the published
    posts.
 
-**Consent dialog — the 9 permissions the reviewer will see and grant**
+**Consent dialog — the 10 permissions the reviewer will see and grant**
 
 | Permission | Shown in the dialog as |
 |---|---|
@@ -109,10 +113,12 @@ settings).
 | `instagram_manage_insights` | **Access insights for the Instagram account** |
 | `pages_show_list` | Show your Pages |
 | `pages_read_engagement` | Pull engagement data for your Pages |
+| `pages_read_user_content` | **Read user content on your Page** |
 | `pages_manage_posts` | **Create, edit and delete posts on your Pages** |
 | `read_insights` | **Access your Page and App Insights** |
 
-Confirm the exact wording of the `instagram_manage_comments` row in the consent preview.
+Confirm the exact wording of the `instagram_manage_comments` and `pages_read_user_content`
+rows in the consent preview.
 
 **Demo video**
 
@@ -128,6 +134,7 @@ Confirm the exact wording of the `instagram_manage_comments` row in the consent 
 | `pages_manage_posts` – delete | Scene 6 – live delete | `[MM:SS]` |
 | `pages_read_engagement` – post content | Scene 7 – Posts list in the UI | `[MM:SS]` |
 | `pages_read_engagement` – post-level likes/comments | Scene 8 – Analytics with real data | `[MM:SS]` |
+| `pages_read_user_content` | Scene 8e – comment-likes count (Facebook) | `[MM:SS]` |
 | `read_insights` | Scene 8b – Analytics with real Facebook numbers | `[MM:SS]` |
 | `instagram_manage_insights` | Scene 8c – Analytics with real Instagram numbers | `[MM:SS]` |
 | `instagram_manage_comments` | Scene 8d – comment-likes count | `[MM:SS]` |

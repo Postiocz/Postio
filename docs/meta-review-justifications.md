@@ -1,9 +1,15 @@
-# Meta App Review – Scope Justifications (v2.1)
+# Meta App Review – Scope Justifications (v2.2)
 
 > **Purpose**: Ready-to-paste justification paragraphs for the **Permissions & Features**
-> section of the Meta App Review (Facebook Login → Advanced Access). These cover the three
-> permissions that were previously rejected because the screencast did not demonstrate the
-> end-to-end experience:
+> section of the Meta App Review (Facebook Login → Advanced Access).
+>
+> **v2.2 (this submission) adds the two insights permissions** required to render real
+> analytics for the user's own accounts:
+>
+> - `read_insights` — Facebook Page post insights (reach, clicks)
+> - `instagram_manage_insights` — Instagram media insights (reach, interactions, saves)
+>
+> **Already approved in v2.1** (kept here for context):
 >
 > - `pages_manage_posts`
 > - `pages_read_engagement`
@@ -153,6 +159,77 @@ demonstrates create + publish + live proof for Instagram, and edits/deletes for 
 
 ---
 
+## Permission: `read_insights`
+
+### Use case (anchored in code)
+
+Postio shows the user how their **own published Facebook Page posts** performed. On the
+**Analytics** page (`/analytics`) the user explicitly presses **Sync Analytics**
+(`src/app/[locale]/(dashboard)/analytics/analytics-dashboard.tsx`), which calls
+`syncAnalyticsInsights` in `src/app/[locale]/(dashboard)/analytics/actions.ts`.
+
+For every published Facebook post the app reads the Page-post insights endpoint with the
+user's own Page token:
+
+```
+GET /{external_id}/insights?metric=post_clicks,post_total_media_view_unique,post_media_view&period=lifetime
+```
+
+The returned values are mapped to the Analytics UI:
+
+- `post_total_media_view_unique` → **Reach / impressions**
+- `post_clicks` → **Clicks**
+- Likes and comments are read from the post node itself
+  (`GET /{external_id}?fields=likes.summary(total_count).limit(0),comments.summary(total_count).limit(0)`),
+  not from insights.
+
+The user sees the numbers on the same Analytics dashboard as their other networks, so they
+can compare performance. Reads happen only when the user presses the button; there is no
+background polling and no bulk/crawling access.
+
+**Data accessed**: read-only Page Insights for posts the user published through Postio on
+their own Page. No follower lists, no messages, no other Pages, no ads data.
+
+**Why the narrower permission is sufficient**: `read_insights` is the smallest permission
+that grants Page post insights. The app does not request `ads_read`, `ads_management`, or
+any domain/App insights.
+
+**Timestamp**: `[MM:SS]` — Analytics page with real Facebook reach/clicks after Sync Analytics.
+
+---
+
+## Permission: `instagram_manage_insights`
+
+### Use case (anchored in code)
+
+Postio shows the user how their **own published Instagram posts** performed. The same
+explicit **Sync Analytics** action calls `syncAnalyticsInsights`, which reads media-level
+insights for each published IG media node (the app stores `"shortcode|media_id"` and uses the
+`media_id`):
+
+```
+GET /{media_id}/insights?metric=reach,likes,comments,shares,saved,total_interactions
+```
+
+Mapping in the Analytics UI:
+
+- `reach` → **Reach / impressions**
+- `total_interactions` → **Engagements**
+- `likes`, `comments`, `shares`, `saved` → the corresponding cards
+- `clicks` is not available on the media-level endpoint and stays empty (not a fake zero).
+
+**Data accessed**: read-only insights for the user's own Instagram Business/Creator media.
+No direct messages, no follower lists, no other accounts.
+
+**Why the narrower permission is sufficient**: `instagram_manage_insights` is the documented
+permission for media insights with Facebook Login; `instagram_basic` alone only returns
+profile/media content. The app does not request `instagram_manage_messages`,
+`instagram_manage_comments`, or ads permissions.
+
+**Timestamp**: `[MM:SS]` — Analytics page with real Instagram reach/saves after Sync Analytics.
+
+---
+
 ## Supporting details for the reviewer
 
 - The app is a sandbox that has a genuine account flow: OAuth exchange is server-side, the
@@ -163,6 +240,23 @@ demonstrates create + publish + live proof for Instagram, and edits/deletes for 
 - End-to-end flow demonstrated in `docs/meta-review-v2.md`: connect → create → publish →
   open live FB/IG → edit → delete → post content in UI → real engagement metrics.
 - Contact for this review: hello@postio-app.cz
+
+---
+
+## Screencast outline
+
+1. Sign in to Postio with the review account.
+2. Open **Accounts** and start the Facebook/Instagram connection.
+3. Show the Meta consent dialog with **"Access your Page and App Insights"** and
+   **"Access insights for the Instagram account"**; grant access.
+4. Show the Facebook Page and Instagram profile linked to the account.
+5. Show the post published from Postio (caption and media) and its live copy on the Page
+   and Instagram profile.
+6. Open **Analytics** and press **Sync Analytics**.
+7. Show the Facebook numbers: Reach/impressions and Clicks for the published post.
+8. Show the Instagram numbers: Reach, Engagements, Likes, Comments, Shares and Saves for
+   the published media.
+9. Close on the same Analytics screen so the reviewer can see both sets of real values.
 
 ---
 

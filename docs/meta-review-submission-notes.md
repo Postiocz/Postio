@@ -32,10 +32,10 @@ used strictly for the user's own accounts:
   via the Instagram Content Publishing API (media container `POST /{ig_user_id}/media`,
   then `POST /{ig_user_id}/media_publish`).
 
-In the consent dialog (Facebook Login for Business) the user is shown **all 6 requested
+In the consent dialog (Facebook Login for Business) the user is shown **all 8 requested
 permissions**: `business_management`, `instagram_basic`, `instagram_content_publish`,
-`pages_show_list`, `pages_read_engagement`, and `pages_manage_posts` ("Create, edit and
-delete posts on your Pages").
+`instagram_manage_insights`, `pages_show_list`, `pages_read_engagement`,
+`pages_manage_posts` ("Create, edit and delete posts on your Pages"), and `read_insights`.
 
 The screencast demonstrates the complete flow end-to-end: [VIDEO_URL] — login → connect →
 create + publish → live proof on the Facebook Page and Instagram feed → edit the live post
@@ -82,16 +82,18 @@ settings).
    real engagement metrics (Reach, Engagements, Likes, Comments, Shares) of the published
    posts.
 
-**Consent dialog — the 6 permissions the reviewer will see and grant**
+**Consent dialog — the 8 permissions the reviewer will see and grant**
 
 | Permission | Shown in the dialog as |
 |---|---|
 | `business_management` | Manage your Business |
 | `instagram_basic` | Read content on your Instagram account |
 | `instagram_content_publish` | Publish posts on your behalf (Instagram) |
+| `instagram_manage_insights` | **Access insights for the Instagram account** |
 | `pages_show_list` | Show your Pages |
 | `pages_read_engagement` | Pull engagement data for your Pages |
 | `pages_manage_posts` | **Create, edit and delete posts on your Pages** |
+| `read_insights` | **Access your Page and App Insights** |
 
 **Demo video**
 
@@ -107,6 +109,18 @@ settings).
 | `pages_manage_posts` – delete | Scene 6 – live delete | `[MM:SS]` |
 | `pages_read_engagement` – post content | Scene 7 – Posts list in the UI | `[MM:SS]` |
 | `pages_read_engagement` – metrics | Scene 8 – Analytics with real data | `[MM:SS]` |
+| `read_insights` | Scene 8b – Analytics with real Facebook numbers | `[MM:SS]` |
+| `instagram_manage_insights` | Scene 8c – Analytics with real Instagram numbers | `[MM:SS]` |
 | `instagram_content_publish` | Part B – IG publish + live IG proof | `[MM:SS]` |
+
+**Test account requirements**
+
+- A Facebook Page connected in Postio with at least one published post that has real
+  engagement (likes/comments) and non-zero reach.
+- A linked Instagram professional (Business/Creator) account with at least one published
+  media item.
+- Both posts must still be visible in Postio's **Posts** list and on the live Page/profile.
+- On **Analytics**, after **Sync Analytics**, those posts must appear with real numbers:
+  Facebook Reach and Clicks; Instagram Reach, Engagements, Likes, Comments, Shares and Saves.
 
 **Contact for this review**: hello@postio-app.cz

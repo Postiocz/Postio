@@ -13,6 +13,7 @@ import {
   Tooltip,
   Legend,
   ResponsiveContainer,
+  Cell,
 } from "recharts";
 import {
   BarChart3,
@@ -68,6 +69,12 @@ import {
   type PostMetricKey,
   type PostSummary,
 } from "@/lib/analytics/post-performance";
+import {
+  buildPlatformChartData,
+  type PlatformChartMetric,
+  type PlatformChartRow,
+} from "@/lib/analytics/platform-chart";
+import { platformColor } from "@/lib/analytics/platform-colors";
 import { buildLiveUrlInfo } from "@/lib/live-url";
 import { getTagBreakdown, syncAnalyticsInsights } from "./actions";
 
@@ -546,7 +553,11 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {Icon && <Icon className="h-3.5 w-3.5" />}
+                  {Icon && (
+                      <span style={{ color: platformColor(platform) }}>
+                        <Icon className="h-3.5 w-3.5" />
+                      </span>
+                    )}
                   <span className="hidden sm:inline">{platformLabel(platform)}</span>
                 </button>
               );
@@ -561,7 +572,11 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
                       aria-label={`${platformLabel(platform)}: ${t("metricsComingSoon")}`}
                       className="inline-flex cursor-help items-center gap-1 rounded-[16px] px-2 py-1.5 text-xs font-medium text-muted-foreground/40"
                     >
-                      {Icon && <Icon className="h-3.5 w-3.5" />}
+                      {Icon && (
+                      <span style={{ color: platformColor(platform) }}>
+                        <Icon className="h-3.5 w-3.5" />
+                      </span>
+                    )}
                       <span className="hidden sm:inline">{platformLabel(platform)}</span>
                     </span>
                   </InfoTooltipTrigger>
@@ -626,6 +641,13 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
         selectedPlatforms={selectedPlatforms}
         onSelectPlatform={selectPlatformOnly}
         platformLabel={platformLabel}
+      />
+
+      <PlatformMetricChart
+        summaries={platformSummaries}
+        selectedPlatforms={selectedPlatforms}
+        platformLabel={platformLabel}
+        mounted={isMounted}
       />
 
       {/* Charts Section */}
@@ -985,7 +1007,9 @@ function PostPerformanceCard({
                 key={target.id}
                 className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-1 text-xs text-muted-foreground"
               >
-                <Icon className="h-3.5 w-3.5" />
+                <span style={{ color: platformColor(target.platform) }}>
+                  <Icon className="h-3.5 w-3.5" />
+                </span>
                 <span className="sr-only">{platformLabel(target.platform)}</span>
                 <MetricValue
                   platform={target.platform}
@@ -1100,7 +1124,9 @@ function PlatformComparison({
                         aria-pressed={active}
                         className="inline-flex items-center gap-2 text-left transition-colors hover:text-indigo-400"
                       >
-                        <Icon className="h-4 w-4" />
+                        <span style={{ color: platformColor(summary.platform) }}>
+                          <Icon className="h-4 w-4" />
+                        </span>
                         <span className="font-medium">{platformLabel(summary.platform)}</span>
                       </button>
                     </td>
@@ -1147,7 +1173,9 @@ function PlatformComparison({
                     aria-pressed={active}
                     className="inline-flex items-center gap-2 text-sm font-medium"
                   >
-                    <Icon className="h-4 w-4" />
+                    <span style={{ color: platformColor(summary.platform) }}>
+                          <Icon className="h-4 w-4" />
+                        </span>
                     {platformLabel(summary.platform)}
                   </button>
                   <span className="text-xs text-muted-foreground">
@@ -1177,6 +1205,223 @@ function PlatformComparison({
         })}
       </div>
     </div>
+  );
+}
+
+const PLATFORM_CHART_METRICS: PlatformChartMetric[] = [
+  "engagements",
+  "likes",
+  "comments",
+  "shares",
+  "reach",
+];
+
+/** X-axis tick: platform name + value, or "—" for a metric we do not collect. */
+function PlatformXTick({
+  x = 0,
+  y = 0,
+  payload,
+  rowsByPlatform,
+  labelFor,
+  unavailableNote,
+}: {
+  x?: number;
+  y?: number;
+  payload?: { value?: string | number };
+  rowsByPlatform: Map<string, PlatformChartRow>;
+  labelFor: (platform: string) => string;
+  unavailableNote: string;
+}) {
+  const platform = String(payload?.value ?? "");
+  const row = rowsByPlatform.get(platform);
+  const supported = row?.state === "value";
+
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <text x={0} y={0} dy={12} textAnchor="middle" fill="#a1a1aa" fontSize={11}>
+        {labelFor(platform)}
+      </text>
+      <text
+        x={0}
+        y={0}
+        dy={26}
+        textAnchor="middle"
+        fontSize={11}
+        fontWeight={600}
+        fill={supported ? "#e4e4e7" : "#71717a"}
+      >
+        {supported ? row?.value?.toLocaleString() : "—"}
+        {!supported && <title>{unavailableNote}</title>}
+      </text>
+    </g>
+  );
+}
+
+/**
+ * Bar chart of one metric by platform. Data comes from the already aggregated
+ * platform summaries; unsupported metrics have no bar and a "—" axis label,
+ * "soon" platforms are omitted, a supported real zero keeps a zero bar.
+ */
+function PlatformMetricChart({
+  summaries,
+  selectedPlatforms,
+  platformLabel,
+  mounted,
+}: {
+  summaries: PlatformSummary[];
+  selectedPlatforms: string[];
+  platformLabel: (platform: string) => string;
+  mounted: boolean;
+}) {
+  const t = useTranslations("analytics");
+  const [metric, setMetric] = useState<PlatformChartMetric>("engagements");
+
+  const chartData = useMemo(
+    () => buildPlatformChartData(summaries, metric, selectedPlatforms),
+    [summaries, metric, selectedPlatforms],
+  );
+
+  const rowsByPlatform = useMemo(
+    () => new Map(chartData.rows.map((row) => [row.platform, row])),
+    [chartData.rows],
+  );
+
+  const metricLabel = (m: PlatformChartMetric): string => {
+    switch (m) {
+      case "engagements":
+        return t("engagements");
+      case "likes":
+        return t("totalLikes");
+      case "comments":
+        return t("totalComments");
+      case "shares":
+        return t("totalShares");
+      case "reach":
+        return t("reach");
+    }
+  };
+
+  const hasUnavailable = chartData.rows.some((row) => row.state === "unavailable");
+
+  return (
+    <Card className="relative bg-card/40 backdrop-blur-md border-white/5 rounded-[20px]">
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <CardTitle className="text-base font-semibold">{t("chartTitle")}</CardTitle>
+        <div className="flex flex-wrap gap-1 rounded-[20px] bg-white/5 p-1 backdrop-blur-md">
+          {PLATFORM_CHART_METRICS.map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setMetric(m)}
+              aria-pressed={metric === m}
+              className={`rounded-[16px] px-3 py-1.5 text-xs font-medium transition-all ${
+                metric === m
+                  ? "bg-indigo-500 text-white shadow-lg shadow-indigo-500/25"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {metricLabel(m)}
+            </button>
+          ))}
+        </div>
+      </CardHeader>
+      <CardContent className="min-h-[300px]">
+        {chartData.rows.length === 0 ? (
+          <div className="flex h-[280px] items-center justify-center text-sm text-muted-foreground">
+            {t("chartNoData")}
+          </div>
+        ) : !chartData.anySupported ? (
+          <div className="flex h-[280px] items-center justify-center px-6 text-center text-sm text-muted-foreground">
+            {t("chartNoSupport")}
+          </div>
+        ) : (
+          <>
+            {mounted && (
+              <ResponsiveContainer width="100%" height={300} minWidth={0} minHeight={0}>
+                <BarChart
+                  data={chartData.rows}
+                  margin={{ top: 12, right: 8, left: 0, bottom: 4 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="rgba(255,255,255,0.06)"
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="platform"
+                    axisLine={false}
+                    tickLine={false}
+                    interval={0}
+                    height={48}
+                    tick={
+                      <PlatformXTick
+                        rowsByPlatform={rowsByPlatform}
+                        labelFor={platformLabel}
+                        unavailableNote={t("metricNotCollected")}
+                      />
+                    }
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: "#71717a", fontSize: 12 }}
+                    width={36}
+                  />
+                  <Tooltip
+                    cursor={{ fill: "rgba(255,255,255,0.04)" }}
+                    content={({ active, payload }) => {
+                      if (!active || !payload || payload.length === 0) return null;
+                      const row = payload[0]?.payload as PlatformChartRow | undefined;
+                      if (!row) return null;
+                      return (
+                        <div style={customTooltipStyle}>
+                          <div className="text-sm font-medium">
+                            {platformLabel(row.platform)}
+                          </div>
+                          <div className="mt-1 text-xs text-muted-foreground">
+                            {metricLabel(metric)}:{" "}
+                            {row.state === "value"
+                              ? row.value?.toLocaleString()
+                              : "—"}
+                          </div>
+                        </div>
+                      );
+                    }}
+                  />
+                  <Bar
+                    dataKey="value"
+                    name={metricLabel(metric)}
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={56}
+                    isAnimationActive={false}
+                  >
+                    {chartData.rows.map((row) => (
+                      <Cell
+                        key={row.platform}
+                        fill={
+                          row.state === "value"
+                            ? platformColor(row.platform)
+                            : "transparent"
+                        }
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+            <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+              {chartData.youtubeReachNote && <p>{t("youtubeReachNote")}</p>}
+              {hasUnavailable && (
+                <p>
+                  — {t("metricNotCollected")}
+                </p>
+              )}
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -1213,7 +1458,12 @@ function PostTargetBreakdown({
           <div key={target.id} className="rounded-xl bg-white/5 px-3 py-2">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 items-center gap-2">
-                <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <span
+                  className="inline-flex shrink-0"
+                  style={{ color: platformColor(target.platform) }}
+                >
+                  <Icon className="h-4 w-4" />
+                </span>
                 <span className="truncate text-xs font-medium">{name}</span>
                 <span className="sr-only">{platformLabel(target.platform)}</span>
                 {liveUrl && (

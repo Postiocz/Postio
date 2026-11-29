@@ -3,6 +3,18 @@
 > Všechny podstatné změny v projektu Postio jsou zapisovány do tohoto souboru.
 > Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+### 🛡️ Meta: příprava insights oprávnění (read_insights, instagram_manage_insights), ruční sync bez throttlu, ochrana před falešnými nulami ✅
+
+- **Kontext**: Analytika u Facebooku zapisovala falešné nuly, když se engagement nepodařilo načíst, a ruční „Sync Analytics" byl blokovaný 60minutovým throttlem. Pro insights chyběly scopes `read_insights` a `instagram_manage_insights`.
+- **Změny**:
+  - ✅ Do obou Meta scope stringů (FB i IG) doplněny `read_insights` a `instagram_manage_insights`. Login Config `891876470597727` se mění ručně v Meta dashboardu, ne v kódu.
+  - ✅ `syncAnalyticsInsights(force)` – explicitní tlačítko Sync Analytics obchází 60min throttle; cron sync (stav postů) zůstává bez změny.
+  - ✅ Ochrana proti falešným nulám: `buildFacebookMetrics` vrací `null`, když engagement request selže, a řádek se přeskočí místo zápisu nul; comment-likes se ukládají jen při úspěšném načtení.
+  - ✅ Podklady pro App Review: `docs/meta-review-justifications.md` a `docs/meta-review-submission-notes.md` (10 oprávnění, consent tabulky, screencast outline).
+- **Stav oprávnění**: `read_insights` a `instagram_manage_insights` mají zatím pouze **Standard Access** (platí pro role v Meta aplikaci); **Advanced Access** se žádá přes App Review a zatím není schválený.
+- **Ověření**: `npx tsc --noEmit` ✅, `npx vitest run` 84/84 ✅, `npm run build` ✅ (1 existující warning Turbopack NFT v `next.config.ts`).
+- **Poznámka**: `pages_read_user_content` je potřeba pro lajky na FB komentářích; po reconnectu Page je token vydán znovu s aktuálními oprávněními.
+
 ### 🛡️ TikTok Direct Post UX: chybový stav, parita plánované cesty a nasazení edge funkce ✅
 
 - **Kontext**: Příprava na audit TikTok Direct Post. Plánovaná cesta (edge funkce `process-scheduled-posts`) měla vlastní Deno port publikačního flow a obcházela UX pravidla okamžité cesty (`publish-tiktok.ts`) – chybějící viditelnost tiše doplňovala fallbackem na veřejnou a brand flagy neposílala vůbec.
@@ -87,13 +99,3 @@
 - **Kontext**: `vercel build` na větvi `feature/tiktok-direct-post-ux` selhal při `npm install` chybou ERESOLVE – `vitest@5.0.3` (přidaný pro testy) deklaruje peerOptional `@types/node@"^22.0.0 || >=24.0.0"`, projekt měl `"@types/node": "^20"`.
 - **Změny**: `package.json` – `"@types/node": "^20"` → `"^22"`; `package-lock.json` regenerován (`@types/node@22.20.5`).
 - **Ověření**: `npm install` čistý (žádný ERESOLVE), `npm run test` → vitest 5.0.3, 25/25 ✅, `npx tsc --noEmit` ✅ (0 chyb).
-
-### 🌐 Publish toasty: plný i18n převod (publish/schedule) ✅
-
-- **Kontext**: Po úspěšném publikování se zobrazil toast „Příspěvek byl úspěšně publikován!" natvrdo česky ve všech jazycích. Průzkum celého publish flow (publish akce, edit dialog, schedule, delete, update on networks) odkryl 9 natvrdo napsaných uživatelských hlášek bez `t()` v cs.json mimo namespace.
-- **Změny**:
-  - ✅ 3 nové ICU klíče v namespace `posts` **i** `calendar` v cs/en/uk: `publishSuccess`, `publishFailed`, `selectPlatformToPublish`.
-  - ✅ Napojené 9 míst na `t(...)`: `edit-post-dialog` (publish now + catch), `_calendar-view` (publish now + typy v `_calendar-client`/`page.tsx`), `posts/new` (validace platformy, publish now **s zachovaným X fallbackem** `td("markPublishedToast")`, catch, schedule), `posts/[id]` (validace + publish now).
-  - ✅ Schedule: opraven reálný bug – klíč `queuedSuccess` byl duplikovaný s oposným placeholderem (`posts` = `__DATE__`, `calendar` = `{date}`) → **datum se v toastě nezobrazoval**. Sjednoceno na ICU `{date}` v obou namespacech; `posts/new` napojen na `t("queuedSuccess", { date })`, calendar na `.replace("{date}")`. Formátování datumu v `posts/new` sjednoteno na vzor `cs-CZ`/`uk-UA` (dříve neplatný tag `cs-CS`).
-  - ✅ 2 budoucí úkoly zapsané do `ukol.md` (čištění mrtvých českých fallbacků `?? "…"` v publish flow; server-side české chybové stringy v `publish.ts`).
-- **Ověření**: `tsc --noEmit` ✅ (0 chyb) + `npm run build` ✅ (EXIT=0), JSON validní a shodný ve 3 localech (258 posts / 133 calendar), grep bez zbytého toast bez `t()` v publish flow.

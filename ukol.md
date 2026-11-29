@@ -281,6 +281,13 @@ scope = "openid profile email w_member_social r_member_postAnalytics"
 
 ## 12. BUDOUCÍ ÚKOLY (nízká priorita)
 
+### 📊 Analytics a migrace 2026-11
+
+**Kontext (2026-11-29):** Zjištění z auditu před sloučením PR #29 (Meta insights, comment-likes) a při návrhu Analytics podle platforem.
+
+1. **Migrace, na které kód závisí, se aplikují PŘED deployem.** Týká se to např. `supabase/migrations/063_add_comment_likes_to_analytics.sql`: `analytics/actions.ts` sloupec `comment_likes` explicitně selectuje i upsertuje. Kdyby v DB chyběl, select selže (zero-overwrite guard se tiše obejde) a upsert každého řádku skončí chybou – sync nezapíše nic. Migrace je idempotentní (`ADD COLUMN IF NOT EXISTS`), takže ruční spuštění v SQL editoru je bezpečné i opakovaně.
+2. **Falešná nula u lajků komentářů.** Když Graph API u comment-likes selže (chybějící `pages_read_user_content`, 403, timeout), sync správně neselže a existující hodnotu nepřepíše (sloupec se v upsertu vynechá). U **nového** řádku ale chybějící sloupec doplní DB default `0`, což je nerozlišitelné od skutečné nuly. Plná oprava: sloupec povolující `NULL` (NULL = neznámé/nedostupné) + případně příznak dostupnosti a UI stav „—“ místo 0; navázat na registry metrik ve větvi `feat/analytics-by-platform`.
+
 ### 🧹 Vyčištění natvrdo českých fallbacků `?? "..."` / `|| "..."` v publish flow
 
 **Kontext (2026-09-28):** Při i18n převodu toastů (branch `fix/publish-toasts-i18n`) zůstaly v publish flow desítky dead-code fallbacků ve tvaru `t("klíč") ?? "český text"` / `tCalendar.klíč || "český text"`. Klíče **existují ve všech 3 localech** (cs/en/uk), takže fallback **nikdy nenastane** – je to mrtvý kód s natvrdo českými stringy. Bez dopadu na uživatele (vizuálně se nic nezmění), čistě úklid.

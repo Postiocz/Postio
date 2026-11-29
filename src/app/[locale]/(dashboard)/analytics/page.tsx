@@ -61,7 +61,7 @@ export default async function AnalyticsPage({
   if (postIds.length > 0) {
     const { data: ppRows, error: ppError } = await supabase
       .from("post_platforms")
-      .select("id, post_id, platform, account_id, social_accounts(account_name, avatar_url)")
+      .select("id, post_id, platform, account_id, external_id, social_accounts(account_name, avatar_url)")
       .in("post_id", postIds);
 
     if (!ppError && ppRows) {
@@ -78,6 +78,7 @@ export default async function AnalyticsPage({
             avatar_url: sa && typeof sa === "object" && "avatar_url" in sa && (sa as { avatar_url: unknown }).avatar_url
               ? String((sa as { avatar_url: unknown }).avatar_url)
               : null,
+            external_id: pp.external_id ? String(pp.external_id) : null,
           } as PostTarget;
         })
       );

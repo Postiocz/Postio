@@ -30,13 +30,35 @@ import {
   ChevronUp,
   FileText,
   ThumbsUp,
+  Info,
   type LucideIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Tooltip as InfoTooltip,
+  TooltipContent as InfoTooltipContent,
+  TooltipProvider as InfoTooltipProvider,
+  TooltipTrigger as InfoTooltipTrigger,
+} from "@/components/ui/tooltip";
 import { TagBreakdown, type TagBreakdownData } from "@/components/analytics/tag-breakdown";
 import { platformIconFor } from "@/components/ui/social-icons";
+import {
+  aggregateByPlatform,
+  engagementRateForPlatform,
+  engagementRateForPlatforms,
+  filterRowsByPlatforms,
+  platformMetricValue,
+  type PlatformSummary,
+} from "@/lib/analytics/aggregate-by-platform";
+import {
+  PLATFORM_ANALYTICS_STATUS,
+  PLATFORM_ORDER,
+  metricState,
+  supportsMetric,
+  type AnalyticsMetric,
+} from "@/lib/analytics/metric-support";
 import { getTagBreakdown, syncAnalyticsInsights } from "./actions";
 
 type AnalyticsRecord = {
@@ -98,6 +120,8 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
   const [syncing, setSyncing] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
   const [expandedPosts, setExpandedPosts] = useState<Set<string>>(new Set());
+  // Empty array = all platforms. Values are platform ids ("facebook", ...).
+  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([]);
 
   useEffect(() => {
     setIsMounted(true);
@@ -162,16 +186,39 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
     return m;
   }, [postPlatforms]);
 
+  // Platform filter: empty selection = all platforms.
+  const visibleAnalytics = useMemo(
+    () => filterRowsByPlatforms(filteredAnalytics, targetById, selectedPlatforms),
+    [filteredAnalytics, targetById, selectedPlatforms],
+  );
+
+  // Platforms with at least one analytics row in the period (before filtering),
+  // used to render the platform chips.
+  const platformsInPeriod = useMemo(() => {
+    const present = new Set<string>();
+    for (const row of filteredAnalytics) {
+      if (!row.post_platform_id) continue;
+      const target = targetById.get(row.post_platform_id);
+      if (target) present.add(target.platform);
+    }
+    return PLATFORM_ORDER.filter((p) => present.has(p));
+  }, [filteredAnalytics, targetById]);
+
+  const platformSummaries = useMemo(
+    () => aggregateByPlatform(visibleAnalytics, targetById),
+    [visibleAnalytics, targetById],
+  );
+
   const analyticsByTarget = useMemo(() => {
     const m = new Map<string, AnalyticsRecord>();
-    for (const a of filteredAnalytics) {
+    for (const a of visibleAnalytics) {
       if (a.post_platform_id) m.set(a.post_platform_id, a);
     }
     return m;
-  }, [filteredAnalytics]);
+  }, [visibleAnalytics]);
 
   const totals = useMemo(() => {
-    return filteredAnalytics.reduce(
+    return visibleAnalytics.reduce(
       (acc, a) => ({
         impressions: acc.impressions + a.impressions,
         engagements: acc.engagements + a.engagements,
@@ -193,14 +240,32 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
         comment_likes: 0,
       }
     );
-  }, [filteredAnalytics]);
+  }, [visibleAnalytics]);
 
   const reach = totals.impressions;
-  const engagementRate = reach > 0 ? ((totals.engagements / reach) * 100).toFixed(1) : "0.0";
+  const engagementRate = engagementRateForPlatforms(platformSummaries);
+
+  // A card must not show a false zero when none of the visible platforms
+  // provides that metric — it shows "—" instead. With no data at all we keep
+  // the numeric zero (nothing has been synced yet).
+  const hasVisiblePlatforms = platformSummaries.length > 0;
+  const anyVisiblePlatformSupports = (metric: AnalyticsMetric) =>
+    platformSummaries.some((s) => supportsMetric(s.platform, metric));
+  const cardValue = (
+    metric: Exclude<AnalyticsMetric, "engagementRate">,
+    value: number,
+  ): string =>
+    !hasVisiblePlatforms || anyVisiblePlatformSupports(metric)
+      ? value.toLocaleString()
+      : "—";
+  const commentLikesValue =
+    !hasVisiblePlatforms || anyVisiblePlatformSupports("commentLikes")
+      ? totals.comment_likes.toLocaleString()
+      : "—";
 
   const dailyData = useMemo(() => {
     const dayMap = new Map<string, AnalyticsRecord>();
-    for (const a of filteredAnalytics) {
+    for (const a of visibleAnalytics) {
       const day = a.recorded_at.slice(0, 10);
       const existing = dayMap.get(day);
       if (existing) {
@@ -229,11 +294,11 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
         shares: data.shares ?? 0,
       }))
       .sort((a, b) => a.date.localeCompare(b.date));
-  }, [filteredAnalytics]);
+  }, [visibleAnalytics]);
 
   const postsWithAnalytics = useMemo(() => {
     const analyticsMap = new Map<string, AnalyticsRecord>();
-    for (const a of filteredAnalytics) {
+    for (const a of visibleAnalytics) {
       const existing = analyticsMap.get(a.post_id);
       if (existing) {
         analyticsMap.set(a.post_id, {
@@ -259,69 +324,79 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
       }))
       .sort((a, b) => (b.analytics?.impressions || 0) - (a.analytics?.impressions || 0))
       .slice(0, 10);
-  }, [posts, filteredAnalytics]);
+  }, [posts, visibleAnalytics]);
 
   const metricCards: Array<{
     label: string;
     value: string;
     subValue?: string;
+    /** Short explanation shown in the info tooltip. */
+    info: string;
     icon: LucideIcon;
     gradient: string;
     glowColor: string;
   }> = [
     {
       label: t("reach"),
-      value: reach.toLocaleString(),
+      value: cardValue("reach", reach),
+      info: t("infoReach"),
       icon: Eye,
       gradient: "from-indigo-500 to-blue-500",
       glowColor: "rgba(99,102,241,0.15)",
     },
     {
       label: t("engagements"),
-      value: totals.engagements.toLocaleString(),
+      value: cardValue("engagements", totals.engagements),
+      info: t("infoEngagements"),
       icon: Zap,
       gradient: "from-purple-500 to-pink-500",
       glowColor: "rgba(168,85,247,0.15)",
     },
     {
       label: t("engagementRate"),
-      value: `${engagementRate}%`,
+      value: engagementRate,
+      info: t("infoEngagementRate"),
       icon: TrendingUp,
       gradient: "from-emerald-500 to-teal-500",
       glowColor: "rgba(16,185,129,0.15)",
     },
     {
       label: t("totalLikes"),
-      value: totals.likes.toLocaleString(),
+      value: cardValue("likes", totals.likes),
+      info: t("infoLikes"),
       icon: Heart,
       gradient: "from-rose-500 to-red-500",
       glowColor: "rgba(244,63,94,0.15)",
     },
     {
       label: t("totalComments"),
-      value: totals.comments.toLocaleString(),
-      subValue: `${t("commentLikes")}: ${totals.comment_likes.toLocaleString()}`,
+      value: cardValue("comments", totals.comments),
+      subValue: `${t("commentLikes")}: ${commentLikesValue}`,
+      info: t("infoComments"),
       icon: MessageCircle,
       gradient: "from-amber-500 to-orange-500",
       glowColor: "rgba(245,158,11,0.15)",
     },
     {
       label: t("totalShares"),
-      value: totals.shares.toLocaleString(),
+      value: cardValue("shares", totals.shares),
+      info: t("infoShares"),
       icon: Repeat,
       gradient: "from-cyan-500 to-blue-500",
       glowColor: "rgba(6,182,212,0.15)",
     },
     {
       label: t("clicks"),
-      value: totals.clicks.toLocaleString(),
+      value: cardValue("clicks", totals.clicks),
+      info: t("infoClicks"),
       icon: MousePointerClick,
       gradient: "from-violet-500 to-purple-500",
       glowColor: "rgba(139,92,246,0.15)",
     },
     {
       label: t("saves"),
-      value: totals.saves.toLocaleString(),
+      value: cardValue("saves", totals.saves),
+      info: t("infoSaves"),
       icon: Bookmark,
       gradient: "from-fuchsia-500 to-pink-500",
       glowColor: "rgba(217,70,239,0.15)",
@@ -334,7 +409,47 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
     90: t("last3Months"),
   };
 
+  const platformLabel = (platform: string): string => {
+    switch (platform) {
+      case "facebook":
+        return t("platformFacebook");
+      case "instagram":
+        return t("platformInstagram");
+      case "youtube":
+        return t("platformYoutube");
+      case "x":
+        return t("platformX");
+      case "linkedin":
+        return t("platformLinkedin");
+      case "tiktok":
+        return t("platformTiktok");
+      default:
+        return platform;
+    }
+  };
+
+  const togglePlatform = (platform: string) => {
+    setSelectedPlatforms((prev) =>
+      prev.includes(platform)
+        ? prev.filter((p) => p !== platform)
+        : [...prev, platform],
+    );
+  };
+
+  // Clicking a row in the platform breakdown shows only that platform;
+  // clicking it again returns to "all".
+  const selectPlatformOnly = (platform: string) => {
+    setSelectedPlatforms((prev) =>
+      prev.length === 1 && prev[0] === platform ? [] : [platform],
+    );
+  };
+
+  const soonPlatforms = PLATFORM_ORDER.filter(
+    (p) => PLATFORM_ANALYTICS_STATUS[p] === "soon",
+  );
+
   return (
+    <InfoTooltipProvider delayDuration={150}>
     <div className="relative space-y-6">
       {/* Background glow effects */}
       <div className="pointer-events-none absolute -left-20 -top-20 h-64 w-64 rounded-full bg-indigo-500/10 blur-[100px]" />
@@ -356,52 +471,141 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
         </button>
       </div>
 
-      {/* Period Filter */}
-      <div className="relative flex items-center gap-2">
-        <CalendarDays className="h-4 w-4 text-muted-foreground" />
-        <span className="text-sm text-muted-foreground">{t("period")}:</span>
-        <div className="flex gap-1 rounded-[20px] bg-white/5 p-1 backdrop-blur-md">
-          {(["7", "30", "90"] as Period[]).map((p) => (
+      {/* Period + platform filters */}
+      <div className="relative flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex items-center gap-2">
+          <CalendarDays className="h-4 w-4 text-muted-foreground" />
+          <span className="text-sm text-muted-foreground">{t("period")}:</span>
+          <div className="flex gap-1 rounded-[20px] bg-white/5 p-1 backdrop-blur-md">
+            {(["7", "30", "90"] as Period[]).map((p) => (
+              <button
+                key={p}
+                onClick={() => setPeriod(p)}
+                className={`rounded-[16px] px-3 py-1.5 text-xs font-medium transition-all ${
+                  period === p
+                    ? "bg-indigo-500 text-white shadow-lg shadow-indigo-500/25"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {periodLabels[p]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-muted-foreground">{t("platforms")}:</span>
+          <div className="flex flex-wrap gap-1 rounded-[20px] bg-white/5 p-1 backdrop-blur-md">
             <button
-              key={p}
-              onClick={() => setPeriod(p)}
+              type="button"
+              onClick={() => setSelectedPlatforms([])}
+              aria-pressed={selectedPlatforms.length === 0}
               className={`rounded-[16px] px-3 py-1.5 text-xs font-medium transition-all ${
-                period === p
+                selectedPlatforms.length === 0
                   ? "bg-indigo-500 text-white shadow-lg shadow-indigo-500/25"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              {periodLabels[p]}
+              {t("allPlatforms")}
             </button>
-          ))}
+
+            {platformsInPeriod.map((platform) => {
+              const Icon = platformIconFor(platform);
+              const active = selectedPlatforms.includes(platform);
+              return (
+                <button
+                  key={platform}
+                  type="button"
+                  onClick={() => togglePlatform(platform)}
+                  aria-pressed={active}
+                  aria-label={platformLabel(platform)}
+                  className={`inline-flex items-center gap-1 rounded-[16px] px-2 py-1.5 text-xs font-medium transition-all ${
+                    active
+                      ? "bg-indigo-500 text-white shadow-lg shadow-indigo-500/25"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {Icon && <Icon className="h-3.5 w-3.5" />}
+                  <span className="hidden sm:inline">{platformLabel(platform)}</span>
+                </button>
+              );
+            })}
+
+            {soonPlatforms.map((platform) => {
+              const Icon = platformIconFor(platform);
+              return (
+                <InfoTooltip key={platform}>
+                  <InfoTooltipTrigger asChild>
+                    <span
+                      aria-label={`${platformLabel(platform)}: ${t("metricsComingSoon")}`}
+                      className="inline-flex cursor-help items-center gap-1 rounded-[16px] px-2 py-1.5 text-xs font-medium text-muted-foreground/40"
+                    >
+                      {Icon && <Icon className="h-3.5 w-3.5" />}
+                      <span className="hidden sm:inline">{platformLabel(platform)}</span>
+                    </span>
+                  </InfoTooltipTrigger>
+                  <InfoTooltipContent side="top" className="max-w-[240px] text-left">
+                    {t("metricsComingSoon")}
+                  </InfoTooltipContent>
+                </InfoTooltip>
+              );
+            })}
+          </div>
         </div>
       </div>
 
       {/* Metric Cards Grid */}
-      <div className="relative grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {metricCards.map((metric) => (
-          <Card
-            key={metric.label}
-            className="group bg-card/40 backdrop-blur-md border-white/5 rounded-[20px] transition-all duration-300 hover:border-white/10 hover:shadow-lg"
-            style={{ boxShadow: `0 0 20px ${metric.glowColor}` }}
-          >
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                {metric.label}
-              </CardTitle>
-              <div className={`rounded-full bg-gradient-to-br ${metric.gradient} p-1.5`}>
-                <metric.icon className="h-3.5 w-3.5 text-white" />
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold tracking-tighter">{metric.value}</div>
-              {metric.subValue && (
-                <div className="mt-1 text-xs text-muted-foreground">{metric.subValue}</div>
-              )}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+        <div className="relative grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {metricCards.map((metric) => (
+            <Card
+              key={metric.label}
+              className="group bg-card/40 backdrop-blur-md border-white/5 rounded-[20px] transition-all duration-300 hover:border-white/10 hover:shadow-lg"
+              style={{ boxShadow: `0 0 20px ${metric.glowColor}` }}
+            >
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <div className="flex items-center gap-1.5">
+                  <CardTitle className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                    {metric.label}
+                  </CardTitle>
+                  <InfoTooltip>
+                    <InfoTooltipTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label={`${metric.label}: ${t("metricInfo")}`}
+                        className="text-muted-foreground/50 transition-colors hover:text-foreground focus:outline-none focus-visible:text-foreground"
+                      >
+                        <Info className="h-3.5 w-3.5" />
+                      </button>
+                    </InfoTooltipTrigger>
+                    <InfoTooltipContent
+                      side="top"
+                      className="max-w-[260px] text-left text-xs leading-relaxed"
+                    >
+                      {metric.info}
+                    </InfoTooltipContent>
+                  </InfoTooltip>
+                </div>
+                <div className={`rounded-full bg-gradient-to-br ${metric.gradient} p-1.5`}>
+                  <metric.icon className="h-3.5 w-3.5 text-white" />
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="text-3xl font-bold tracking-tighter">{metric.value}</div>
+                {metric.subValue && (
+                  <div className="mt-1 text-xs text-muted-foreground">{metric.subValue}</div>
+                )}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+
+      {/* By-platform comparison */}
+      <PlatformComparison
+        summaries={platformSummaries}
+        selectedPlatforms={selectedPlatforms}
+        onSelectPlatform={selectPlatformOnly}
+        platformLabel={platformLabel}
+      />
 
       {/* Charts Section */}
       <div className="relative grid gap-6 lg:grid-cols-2">
@@ -679,6 +883,223 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
         <TagBreakdown tags={tagData} total={tagTotal} isLoading={tagLoading} />
       </div>
     </div>
+    </InfoTooltipProvider>
+  );
+}
+
+/** "—" with a tooltip explaining why the value is not shown. */
+function UnavailableMetric({ note }: { note?: string }) {
+  const t = useTranslations("analytics");
+  return (
+    <InfoTooltip>
+      <InfoTooltipTrigger asChild>
+        <span
+          tabIndex={0}
+          className="cursor-help text-muted-foreground underline decoration-dotted underline-offset-2"
+        >
+          —
+        </span>
+      </InfoTooltipTrigger>
+      <InfoTooltipContent side="top" className="max-w-[240px] text-left">
+        {note ?? t("metricNotCollected")}
+      </InfoTooltipContent>
+    </InfoTooltip>
+  );
+}
+
+/**
+ * Renders one metric for one platform:
+ * - number (including a real 0) when the fetcher provides it,
+ * - "—" when Postio does not collect it from that platform,
+ * - YouTube reach carries a note that it is views, not unique reach.
+ */
+function MetricValue({
+  platform,
+  metric,
+  value,
+  className,
+}: {
+  platform: string;
+  metric: Exclude<AnalyticsMetric, "engagementRate">;
+  value: number;
+  className?: string;
+}) {
+  const t = useTranslations("analytics");
+  const state = metricState(platform, metric);
+
+  if (state === "soon") {
+    return <UnavailableMetric note={t("metricsComingSoon")} />;
+  }
+  if (state === "unavailable") {
+    return <UnavailableMetric />;
+  }
+
+  if (platform === "youtube" && metric === "reach") {
+    return (
+      <InfoTooltip>
+        <InfoTooltipTrigger asChild>
+          <span
+            tabIndex={0}
+            className={`cursor-help underline decoration-dotted underline-offset-2 ${className ?? ""}`}
+          >
+            {value.toLocaleString()}
+          </span>
+        </InfoTooltipTrigger>
+        <InfoTooltipContent side="top" className="max-w-[240px] text-left">
+          {t("youtubeReachNote")}
+        </InfoTooltipContent>
+      </InfoTooltip>
+    );
+  }
+
+  return <span className={className}>{value.toLocaleString()}</span>;
+}
+
+/** Per-platform comparison table (desktop) and stacked cards (mobile). */
+function PlatformComparison({
+  summaries,
+  selectedPlatforms,
+  onSelectPlatform,
+  platformLabel,
+}: {
+  summaries: PlatformSummary[];
+  selectedPlatforms: string[];
+  onSelectPlatform: (platform: string) => void;
+  platformLabel: (platform: string) => string;
+}) {
+  const t = useTranslations("analytics");
+  if (summaries.length === 0) return null;
+
+  const metrics: Array<{
+    metric: Exclude<AnalyticsMetric, "engagementRate">;
+    label: string;
+  }> = [
+    { metric: "reach", label: t("reach") },
+    { metric: "likes", label: t("totalLikes") },
+    { metric: "comments", label: t("totalComments") },
+    { metric: "commentLikes", label: t("commentLikes") },
+    { metric: "shares", label: t("totalShares") },
+    { metric: "saves", label: t("saves") },
+    { metric: "clicks", label: t("clicks") },
+  ];
+
+  return (
+    <div className="relative">
+      <h2 className="mb-4 text-lg font-semibold">{t("byPlatform")}</h2>
+
+      {/* Desktop: comparison table */}
+      <Card className="hidden overflow-hidden bg-card/40 backdrop-blur-md border-white/5 rounded-[20px] md:block">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[820px] text-sm">
+            <thead>
+              <tr className="border-b border-white/5 text-left text-xs uppercase tracking-wider text-muted-foreground">
+                <th className="px-4 py-3 font-medium">{t("platformColumn")}</th>
+                <th className="px-3 py-3 text-right font-medium">{t("postsColumn")}</th>
+                <th className="px-3 py-3 text-right font-medium">{t("reach")}</th>
+                <th className="px-3 py-3 text-right font-medium">{t("totalLikes")}</th>
+                <th className="px-3 py-3 text-right font-medium">{t("totalComments")}</th>
+                <th className="px-3 py-3 text-right font-medium">{t("commentLikes")}</th>
+                <th className="px-3 py-3 text-right font-medium">{t("totalShares")}</th>
+                <th className="px-3 py-3 text-right font-medium">{t("saves")}</th>
+                <th className="px-3 py-3 text-right font-medium">{t("clicks")}</th>
+                <th className="px-4 py-3 text-right font-medium">{t("engagementRate")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summaries.map((summary) => {
+                const Icon = platformIconFor(summary.platform) ?? FileText;
+                const active = selectedPlatforms.includes(summary.platform);
+                return (
+                  <tr
+                    key={summary.platform}
+                    className={`border-b border-white/5 last:border-0 ${
+                      active ? "bg-indigo-500/5" : ""
+                    }`}
+                  >
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => onSelectPlatform(summary.platform)}
+                        aria-pressed={active}
+                        className="inline-flex items-center gap-2 text-left transition-colors hover:text-indigo-400"
+                      >
+                        <Icon className="h-4 w-4" />
+                        <span className="font-medium">{platformLabel(summary.platform)}</span>
+                      </button>
+                    </td>
+                    <td className="px-3 py-3 text-right text-muted-foreground">
+                      {summary.posts}
+                    </td>
+                    {metrics.map(({ metric }) => (
+                      <td key={metric} className="px-3 py-3 text-right">
+                        <MetricValue
+                          platform={summary.platform}
+                          metric={metric}
+                          value={platformMetricValue(summary, metric)}
+                        />
+                      </td>
+                    ))}
+                    <td className="px-4 py-3 text-right font-medium">
+                      {engagementRateForPlatform(summary)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      {/* Mobile: stacked cards, no wide table */}
+      <div className="grid gap-3 md:hidden">
+        {summaries.map((summary) => {
+          const Icon = platformIconFor(summary.platform) ?? FileText;
+          const active = selectedPlatforms.includes(summary.platform);
+          return (
+            <Card
+              key={summary.platform}
+              className={`bg-card/40 backdrop-blur-md border-white/5 rounded-[20px] ${
+                active ? "border-indigo-500/40" : ""
+              }`}
+            >
+              <CardContent className="p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSelectPlatform(summary.platform)}
+                    aria-pressed={active}
+                    className="inline-flex items-center gap-2 text-sm font-medium"
+                  >
+                    <Icon className="h-4 w-4" />
+                    {platformLabel(summary.platform)}
+                  </button>
+                  <span className="text-xs text-muted-foreground">
+                    {t("postsColumn")}: {summary.posts}
+                  </span>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                  {metrics.map(({ metric, label }) => (
+                    <div key={metric} className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">{label}</span>
+                      <MetricValue
+                        platform={summary.platform}
+                        metric={metric}
+                        value={platformMetricValue(summary, metric)}
+                        className="font-medium"
+                      />
+                    </div>
+                  ))}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">{t("engagementRate")}</span>
+                    <span className="font-medium">{engagementRateForPlatform(summary)}</span>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -707,7 +1128,11 @@ function PostTargetBreakdown({
         const engagements = a?.engagements ?? 0;
         // Share is based on the same headline metric as the post card
         // (engagements). Guard: zero-total post → 0 %, never NaN.
-        const sharePct = postEngagements > 0 ? Math.round((engagements / postEngagements) * 100) : 0;
+        const engagementsSupported = supportsMetric(target.platform, "engagements");
+        const sharePct =
+          engagementsSupported && postEngagements > 0
+            ? Math.round((engagements / postEngagements) * 100)
+            : null;
         const name =
           target.account_name?.trim() ||
           target.platform.charAt(0).toUpperCase() + target.platform.slice(1);
@@ -732,21 +1157,27 @@ function PostTargetBreakdown({
             <div className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
               <span className="flex items-center gap-1">
                 <Eye className="h-3 w-3" />
-                {impressions}
+                <MetricValue platform={target.platform} metric="reach" value={impressions} />
               </span>
               <span className="flex items-center gap-1">
                 <Heart className="h-3 w-3" />
-                {likes}
+                <MetricValue platform={target.platform} metric="likes" value={likes} />
               </span>
               <span className="flex items-center gap-1">
                 <MessageCircle className="h-3 w-3" />
-                {comments}
+                <MetricValue platform={target.platform} metric="comments" value={comments} />
               </span>
               <span className="flex items-center gap-1">
                 <ThumbsUp className="h-3 w-3" />
-                {a?.comment_likes ?? 0}
+                <MetricValue
+                  platform={target.platform}
+                  metric="commentLikes"
+                  value={a?.comment_likes ?? 0}
+                />
               </span>
-              <span className="w-10 text-right text-indigo-400">{sharePct} %</span>
+              <span className="w-10 text-right text-indigo-400">
+                {sharePct === null ? "—" : `${sharePct} %`}
+              </span>
             </div>
           </div>
         );

@@ -1137,7 +1137,7 @@ export default function AccountsPage() {
                 provider: "facebook",
                 options: {
                   scopes:
-                    "public_profile,email,instagram_basic,instagram_content_publish,business_management,pages_show_list,pages_read_engagement,pages_manage_posts",
+                    "public_profile,email,instagram_basic,instagram_manage_comments,instagram_manage_insights,instagram_content_publish,business_management,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_posts,read_insights",
                   redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}&platform=instagram`,
                   queryParams: {
                     auth_type: "rerequest",
@@ -1158,7 +1158,7 @@ export default function AccountsPage() {
                 provider: "facebook",
                 options: {
                   scopes:
-                    "public_profile,email,instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement,pages_manage_posts",
+                    "public_profile,email,instagram_basic,instagram_manage_comments,instagram_manage_insights,instagram_content_publish,pages_show_list,pages_read_engagement,pages_read_user_content,pages_manage_posts,read_insights",
                   redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
                   queryParams: {
                     auth_type: "rerequest",

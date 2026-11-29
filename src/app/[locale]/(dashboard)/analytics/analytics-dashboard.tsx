@@ -23,11 +23,14 @@ import {
   MousePointerClick,
   Bookmark,
   TrendingUp,
+  Zap,
   CalendarDays,
   RefreshCw,
   ChevronDown,
   ChevronUp,
   FileText,
+  ThumbsUp,
+  type LucideIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -47,6 +50,7 @@ type AnalyticsRecord = {
   shares: number | null;
   clicks: number | null;
   saves: number | null;
+  comment_likes: number | null;
   recorded_at: string;
 };
 
@@ -101,7 +105,8 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
 
   const handleSync = async () => {
     setSyncing(true);
-    const result = await syncAnalyticsInsights();
+    // The user explicitly pressed "Sync Analytics": bypass the 60-min throttle.
+    const result = await syncAnalyticsInsights(true);
     setSyncing(false);
     if (result.success && result.data) {
       toast.success(
@@ -175,8 +180,18 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
         shares: acc.shares + (a.shares ?? 0),
         clicks: acc.clicks + (a.clicks ?? 0),
         saves: acc.saves + (a.saves ?? 0),
+        comment_likes: acc.comment_likes + (a.comment_likes ?? 0),
       }),
-      { impressions: 0, engagements: 0, likes: 0, comments: 0, shares: 0, clicks: 0, saves: 0 }
+      {
+        impressions: 0,
+        engagements: 0,
+        likes: 0,
+        comments: 0,
+        shares: 0,
+        clicks: 0,
+        saves: 0,
+        comment_likes: 0,
+      }
     );
   }, [filteredAnalytics]);
 
@@ -230,6 +245,7 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
           shares: (existing.shares ?? 0) + (a.shares ?? 0),
           clicks: (existing.clicks ?? 0) + (a.clicks ?? 0),
           saves: (existing.saves ?? 0) + (a.saves ?? 0),
+          comment_likes: (existing.comment_likes ?? 0) + (a.comment_likes ?? 0),
         } as AnalyticsRecord);
       } else {
         analyticsMap.set(a.post_id, { ...a });
@@ -245,7 +261,14 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
       .slice(0, 10);
   }, [posts, filteredAnalytics]);
 
-  const metricCards = [
+  const metricCards: Array<{
+    label: string;
+    value: string;
+    subValue?: string;
+    icon: LucideIcon;
+    gradient: string;
+    glowColor: string;
+  }> = [
     {
       label: t("reach"),
       value: reach.toLocaleString(),
@@ -256,7 +279,7 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
     {
       label: t("engagements"),
       value: totals.engagements.toLocaleString(),
-      icon: Heart,
+      icon: Zap,
       gradient: "from-purple-500 to-pink-500",
       glowColor: "rgba(168,85,247,0.15)",
     },
@@ -270,13 +293,14 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
     {
       label: t("totalLikes"),
       value: totals.likes.toLocaleString(),
-      icon: MessageCircle,
+      icon: Heart,
       gradient: "from-rose-500 to-red-500",
       glowColor: "rgba(244,63,94,0.15)",
     },
     {
       label: t("totalComments"),
       value: totals.comments.toLocaleString(),
+      subValue: `${t("commentLikes")}: ${totals.comment_likes.toLocaleString()}`,
       icon: MessageCircle,
       gradient: "from-amber-500 to-orange-500",
       glowColor: "rgba(245,158,11,0.15)",
@@ -371,6 +395,9 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
             </CardHeader>
             <CardContent>
               <div className="text-3xl font-bold tracking-tighter">{metric.value}</div>
+              {metric.subValue && (
+                <div className="mt-1 text-xs text-muted-foreground">{metric.subValue}</div>
+              )}
             </CardContent>
           </Card>
         ))}
@@ -603,6 +630,10 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
                           {a?.comments ?? 0}
                         </span>
                         <span className="flex items-center gap-1">
+                          <ThumbsUp className="h-3 w-3" />
+                          {a?.comment_likes ?? 0}
+                        </span>
+                        <span className="flex items-center gap-1">
                           <Repeat className="h-3 w-3" />
                           {a?.shares ?? 0}
                         </span>
@@ -710,6 +741,10 @@ function PostTargetBreakdown({
               <span className="flex items-center gap-1">
                 <MessageCircle className="h-3 w-3" />
                 {comments}
+              </span>
+              <span className="flex items-center gap-1">
+                <ThumbsUp className="h-3 w-3" />
+                {a?.comment_likes ?? 0}
               </span>
               <span className="w-10 text-right text-indigo-400">{sharePct} %</span>
             </div>

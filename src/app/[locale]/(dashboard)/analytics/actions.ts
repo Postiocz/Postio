@@ -3,6 +3,12 @@
 import { createClient, createAdminClient } from "@/lib/supabase/server";
 import { getValidYouTubeAccessToken } from "@/lib/actions/publish-youtube";
 import { logger } from "@/lib/logger";
+import {
+  buildFacebookMetrics,
+  isThrottled,
+  sumCommentLikes,
+  type CommentLikeNode,
+} from "@/lib/analytics-sync-logic";
 
 /**
  * Fetch a breakdown of posts by internal tags for the analytics page.
@@ -205,10 +211,16 @@ type AnalyticsMetrics = {
   shares: number;
   clicks: number;
   saves: number;
+  /**
+   * Sum of likes on the post/media comments. Optional on purpose: `undefined`
+   * means the comment-likes request failed or is not supported yet, and the
+   * upsert must keep the existing value instead of writing a false zero.
+   */
+  comment_likes?: number;
 };
 
 const ZERO_METRICS: AnalyticsMetrics = {
-  impressions: 0, engagements: 0, likes: 0, comments: 0, shares: 0, clicks: 0, saves: 0,
+  impressions: 0, engagements: 0, likes: 0, comments: 0, shares: 0, clicks: 0, saves: 0, comment_likes: 0,
 };
 
 type SocialAccountRow = {
@@ -240,7 +252,8 @@ function isEmptyMetrics(m: AnalyticsMetrics): boolean {
     m.comments === 0 &&
     m.shares === 0 &&
     m.clicks === 0 &&
-    m.saves === 0
+    m.saves === 0 &&
+    (m.comment_likes ?? 0) === 0
   );
 }
 
@@ -257,7 +270,8 @@ function hasNonZeroData(existing: AnalyticsMetrics): boolean {
     existing.comments > 0 ||
     existing.shares > 0 ||
     existing.clicks > 0 ||
-    existing.saves > 0
+    existing.saves > 0 ||
+    (existing.comment_likes ?? 0) > 0
   );
 }
 
@@ -281,7 +295,7 @@ function hasNonZeroData(existing: AnalyticsMetrics): boolean {
  * so a flaky API response never wipes real numbers. Fresh targets (no row
  * yet) are always written, even with zeros.
  */
-export async function syncAnalyticsInsights(): Promise<{
+export async function syncAnalyticsInsights(force = false): Promise<{
   success: boolean;
   data?: { synced: number; skipped: number; errors: number };
   error?: string;
@@ -345,8 +359,8 @@ export async function syncAnalyticsInsights(): Promise<{
     accountById.set(acc.id, acc as SocialAccountRow);
   }
 
-  // B3: Throttle — skip items synced < 60 min ago
-  const THROTTLE_MS = 60 * 60 * 1000;
+  // B3: Throttle — skip items synced < 60 min ago unless the user forced a
+  // manual sync from the "Sync Analytics" button (force = true).
 
   let synced = 0;
   let skipped = 0;
@@ -361,9 +375,8 @@ export async function syncAnalyticsInsights(): Promise<{
   const updatedRows = new Set<string>();
 
   for (const pp of ppRows as PostPlatformRow[]) {
-    // B3: Throttle check
-    const lastSyncMs = pp.last_sync_at ? new Date(pp.last_sync_at).getTime() : 0;
-    if (Date.now() - lastSyncMs < THROTTLE_MS) {
+    // B3: Throttle check (manual sync passes force=true and bypasses it)
+    if (isThrottled(pp.last_sync_at, Date.now(), force)) {
       skipped++;
       continue;
     }
@@ -431,7 +444,7 @@ export async function syncAnalyticsInsights(): Promise<{
 
     const { data: existingRows } = await admin
       .from("analytics")
-      .select("post_platform_id, impressions, engagements, likes, comments, shares, clicks, saves")
+      .select("post_platform_id, impressions, engagements, likes, comments, shares, clicks, saves, comment_likes")
       .in("post_platform_id", targetIds);
 
     const existingByTarget = new Map<string, AnalyticsMetrics>();
@@ -445,6 +458,7 @@ export async function syncAnalyticsInsights(): Promise<{
         shares: row.shares ?? 0,
         clicks: row.clicks ?? 0,
         saves: row.saves ?? 0,
+        comment_likes: row.comment_likes ?? 0,
       });
     }
 
@@ -476,6 +490,11 @@ export async function syncAnalyticsInsights(): Promise<{
             shares: metrics.shares,
             clicks: metrics.clicks,
             saves: metrics.saves,
+            // Undefined = comment-likes request failed / not supported:
+            // omit the column so an upsert keeps the existing value.
+            ...(metrics.comment_likes !== undefined
+              ? { comment_likes: metrics.comment_likes }
+              : {}),
             recorded_at: now,
           },
           { onConflict: "post_platform_id" }
@@ -591,6 +610,82 @@ async function fetchFacebookPostEngagement(params: {
   }
 }
 
+/** Hard cap on comment pagination per post/media (10 × 100 = 1000 comments). */
+const COMMENT_LIKES_MAX_PAGES = 10;
+
+type MetaCommentsPage = {
+  data?: CommentLikeNode[];
+  paging?: { next?: string };
+};
+
+/**
+ * Sums likes on the comments of a Facebook post or Instagram media.
+ *
+ * Facebook comments expose `like_count`; Instagram comments expose
+ * `like_count` plus `replies`. Both are paginated, so we follow
+ * `paging.next` up to a safety cap. Returns null on failure so the caller can
+ * omit the column instead of writing a false zero.
+ */
+async function fetchMetaCommentLikes(params: {
+  accessToken: string;
+  nodeId: string;
+  platform: "facebook" | "instagram";
+}): Promise<number | null> {
+  const { accessToken, nodeId, platform } = params;
+  const fields =
+    platform === "facebook"
+      ? "like_count,comments.limit(100){like_count}"
+      : "like_count,replies.limit(100){like_count}";
+
+  let url: string | null =
+    `https://graph.facebook.com/v26.0/${encodeURIComponent(nodeId)}/comments` +
+    `?fields=${fields}&limit=100&access_token=${encodeURIComponent(accessToken)}`;
+
+  let total = 0;
+  let pages = 0;
+
+  try {
+    while (url && pages < COMMENT_LIKES_MAX_PAGES) {
+      const response = await fetch(url, { headers: { Accept: "application/json" } });
+      const rawBody = await response.text();
+
+      if (!response.ok) {
+        logger.error(
+          `[Analytics] ${platform} comment likes ${response.status} for ${nodeId}: ${redactAccessTokenInBody(rawBody)}`
+        );
+        return null;
+      }
+
+      let body: MetaCommentsPage | null = null;
+      try {
+        body = JSON.parse(rawBody) as MetaCommentsPage;
+      } catch {
+        body = null;
+      }
+
+      if (!body) {
+        logger.error(`[Analytics] ${platform} comment likes: unparsable body for ${nodeId}`);
+        return null;
+      }
+
+      total += sumCommentLikes(body.data ?? []);
+      url = body.paging?.next ?? null;
+      pages++;
+    }
+  } catch (err) {
+    logger.error(`[Analytics] ${platform} comment likes request failed for ${nodeId}:`, err);
+    return null;
+  }
+
+  if (url) {
+    logger.info(
+      `[Analytics] ${platform} comment likes: pagination capped at ${COMMENT_LIKES_MAX_PAGES} pages for ${nodeId}`
+    );
+  }
+
+  return total;
+}
+
 async function fetchMetaInsights(params: {
   accessToken: string;
   externalId: string;
@@ -682,18 +777,24 @@ async function fetchMetaInsights(params: {
       return null;
     }
 
+    const comments = metricMap.get("comments") ?? 0;
+    const commentLikes = comments > 0
+      ? await fetchMetaCommentLikes({ accessToken, nodeId, platform: "instagram" })
+      : 0;
+
     return {
       // Media-level IG insights have no separate "impressions" metric —
       // Reach (unique accounts) is the only reach-like value we request.
       impressions: metricMap.get("reach") ?? 0,
       engagements: metricMap.get("total_interactions") ?? 0,
       likes: metricMap.get("likes") ?? 0,
-      comments: metricMap.get("comments") ?? 0,
+      comments,
       shares: metricMap.get("shares") ?? 0,
       // link_clicks is not available on the media-level endpoint, so clicks
       // are 0 for Instagram (account-level only).
       clicks: 0,
       saves: metricMap.get("saved") ?? 0,
+      ...(commentLikes !== null ? { comment_likes: commentLikes } : {}),
     };
   }
 
@@ -701,31 +802,30 @@ async function fetchMetaInsights(params: {
   // fetchFacebookPostEngagement above, verified live against v26.0).
   const engagement = await fetchFacebookPostEngagement({ accessToken, nodeId });
 
-  if (!insightsOk && !engagement) {
+  // A failed likes/comments request must not be stored as false zeros. If the
+  // post node is unreadable, skip the whole target and leave existing data
+  // untouched (the caller logs the skip).
+  const facebookMetrics = buildFacebookMetrics(
+    engagement,
+    metricMap.get("post_total_media_view_unique") ?? 0,
+    metricMap.get("post_clicks") ?? 0,
+  );
+
+  if (!facebookMetrics) {
     logger.error(
-      `[Analytics] Facebook: nothing readable for post ${nodeId} (insights empty/failed AND engagement fields failed)` +
-        ` — write skipped so real numbers are never overwritten with zeros.`
+      `[Analytics] Facebook: engagement (likes/comments) unreadable for post ${nodeId}` +
+        ` — row skipped so real numbers are never overwritten with zeros.`
     );
     return null;
   }
 
-  const likes = engagement?.likes ?? 0;
-  const comments = engagement?.comments ?? 0;
-  // No supported FB field/edge for share counts on v26.0 (`shares`, `reactions`
-  // and `sharedposts` all fail with #100 "nonexisting field") → stays 0.
-  const shares = 0;
+  const commentLikes = facebookMetrics.comments > 0
+    ? await fetchMetaCommentLikes({ accessToken, nodeId, platform: "facebook" })
+    : 0;
 
   return {
-    impressions: metricMap.get("post_total_media_view_unique") ?? 0,
-    // `post_media_view` (media views) is unavailable for Page posts without
-    // insight access, so "engagements" uses the same meaning as IG's
-    // `total_interactions`: real interactions on the post.
-    engagements: likes + comments + shares,
-    likes,
-    comments,
-    shares,
-    clicks: metricMap.get("post_clicks") ?? 0,
-    saves: 0,
+    ...facebookMetrics,
+    ...(commentLikes !== null ? { comment_likes: commentLikes } : {}),
   };
 }
 

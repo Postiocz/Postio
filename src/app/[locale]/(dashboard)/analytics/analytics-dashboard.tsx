@@ -31,6 +31,8 @@ import {
   FileText,
   ThumbsUp,
   Info,
+  Award,
+  ExternalLink,
   type LucideIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -59,6 +61,14 @@ import {
   supportsMetric,
   type AnalyticsMetric,
 } from "@/lib/analytics/metric-support";
+import {
+  pickBestPlatform,
+  summarizePostPerformance,
+  targetShare,
+  type PostMetricKey,
+  type PostSummary,
+} from "@/lib/analytics/post-performance";
+import { buildLiveUrlInfo } from "@/lib/live-url";
 import { getTagBreakdown, syncAnalyticsInsights } from "./actions";
 
 type AnalyticsRecord = {
@@ -94,6 +104,8 @@ export type PostTarget = {
   account_id: string | null;
   account_name: string | null;
   avatar_url: string | null;
+  /** Published post id on the network — used only for the "Open on network" link. */
+  external_id: string | null;
 };
 
 interface AnalyticsDashboardProps {
@@ -442,6 +454,15 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
     setSelectedPlatforms((prev) =>
       prev.length === 1 && prev[0] === platform ? [] : [platform],
     );
+  };
+
+  const togglePost = (postId: string) => {
+    setExpandedPosts((prev) => {
+      const next = new Set(prev);
+      if (next.has(postId)) next.delete(postId);
+      else next.add(postId);
+      return next;
+    });
   };
 
   const soonPlatforms = PLATFORM_ORDER.filter(
@@ -796,84 +817,17 @@ export function AnalyticsDashboard({ analytics, posts, postPlatforms }: Analytic
           </div>
         ) : (
           <div className="space-y-3">
-            {postsWithAnalytics.map(({ post, analytics: a }) => {
-              const targets = targetsByPost.get(post.id) ?? [];
-              const hasMultipleTargets = targets.length > 1;
-              const isExpanded = expandedPosts.has(post.id);
-              const postImpressions = a?.impressions ?? 0;
-              const toggleExpand = () => {
-                const next = new Set(expandedPosts);
-                if (next.has(post.id)) next.delete(post.id);
-                else next.add(post.id);
-                setExpandedPosts(next);
-              };
-              return (
-                <Card
-                  key={post.id}
-                  className="bg-card/40 backdrop-blur-md border-white/5 rounded-[20px] transition-all duration-200 hover:border-white/10"
-                >
-                  <CardContent className="p-4">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="line-clamp-2 min-w-0 max-w-xl text-sm">
-                        {post.content}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-                        <span className="flex items-center gap-1">
-                          <Eye className="h-3 w-3" />
-                          {postImpressions}
-                        </span>
-                        {/* Field→icon mapping matches the per-target drill-down
-                            and the headline cards: Heart = likes, MessageCircle
-                            = comments (never engagements / never swapped). */}
-                        <span className="flex items-center gap-1">
-                          <Heart className="h-3 w-3" />
-                          {a?.likes ?? 0}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <MessageCircle className="h-3 w-3" />
-                          {a?.comments ?? 0}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <ThumbsUp className="h-3 w-3" />
-                          {a?.comment_likes ?? 0}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Repeat className="h-3 w-3" />
-                          {a?.shares ?? 0}
-                        </span>
-                        {hasMultipleTargets && (
-                          <button
-                            type="button"
-                            onClick={toggleExpand}
-                            aria-expanded={isExpanded}
-                            aria-label={t("platformBreakdown")}
-                            className="ml-1 inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-1 text-xs text-muted-foreground transition-all hover:border-indigo-500/30 hover:text-foreground"
-                          >
-                            {isExpanded ? (
-                              <ChevronUp className="h-3.5 w-3.5" />
-                            ) : (
-                              <ChevronDown className="h-3.5 w-3.5" />
-                            )}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    {isExpanded && hasMultipleTargets && (
-                      <div className="mt-3 border-t border-white/5 pt-3">
-                        <p className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                          {t("platformBreakdown")}
-                        </p>
-                        <PostTargetBreakdown
-                          targets={targets}
-                          analyticsByTarget={analyticsByTarget}
-                          postEngagements={a?.engagements ?? 0}
-                        />
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              );
-            })}
+            {postsWithAnalytics.map(({ post }) => (
+              <PostPerformanceCard
+                key={post.id}
+                post={post}
+                targets={targetsByPost.get(post.id) ?? []}
+                analyticsByTarget={analyticsByTarget}
+                expanded={expandedPosts.has(post.id)}
+                onToggle={() => togglePost(post.id)}
+                platformLabel={platformLabel}
+              />
+            ))}
           </div>
         )}
       </div>
@@ -953,6 +907,129 @@ function MetricValue({
   }
 
   return <span className={className}>{value.toLocaleString()}</span>;
+}
+
+/** One metric in the post summary row; "—" when no target supports it. */
+function PostSummaryMetric({
+  icon: Icon,
+  metric,
+  summary,
+}: {
+  icon: LucideIcon;
+  metric: PostMetricKey;
+  summary: PostSummary;
+}) {
+  return (
+    <span className="flex items-center gap-1">
+      <Icon className="h-3 w-3" />
+      {summary.supported[metric] ? (
+        summary.totals[metric].toLocaleString()
+      ) : (
+        <UnavailableMetric />
+      )}
+    </span>
+  );
+}
+
+/**
+ * One post in "Posts Performance": aggregate summary, platform chips with
+ * per-platform engagements, an optional "Best platform" badge and an
+ * always-available per-platform breakdown.
+ */
+function PostPerformanceCard({
+  post,
+  targets,
+  analyticsByTarget,
+  expanded,
+  onToggle,
+  platformLabel,
+}: {
+  post: PostRecord;
+  targets: PostTarget[];
+  analyticsByTarget: Map<string, AnalyticsRecord>;
+  expanded: boolean;
+  onToggle: () => void;
+  platformLabel: (platform: string) => string;
+}) {
+  const t = useTranslations("analytics");
+  const summary = summarizePostPerformance(targets, analyticsByTarget);
+  const best = pickBestPlatform(targets, analyticsByTarget);
+
+  return (
+    <Card className="bg-card/40 backdrop-blur-md border-white/5 rounded-[20px] transition-all duration-200 hover:border-white/10">
+      <CardContent className="p-4">
+        <div className="flex items-start justify-between gap-3 sm:items-center">
+          <div className="line-clamp-2 min-w-0 max-w-xl text-sm">{post.content}</div>
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={expanded}
+            aria-label={t("platformBreakdown")}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-1 text-xs text-muted-foreground transition-all hover:border-indigo-500/30 hover:text-foreground"
+          >
+            {expanded ? (
+              <ChevronUp className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
+
+        {/* Platform chips: one per target, engagements or "—" per registry. */}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {targets.map((target) => {
+            const Icon = platformIconFor(target.platform) ?? FileText;
+            const a = analyticsByTarget.get(target.id);
+            return (
+              <span
+                key={target.id}
+                className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-1 text-xs text-muted-foreground"
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span className="sr-only">{platformLabel(target.platform)}</span>
+                <MetricValue
+                  platform={target.platform}
+                  metric="engagements"
+                  value={a?.engagements ?? 0}
+                />
+              </span>
+            );
+          })}
+          {best && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-xs text-amber-300">
+              <Award className="h-3.5 w-3.5" />
+              {t("bestPlatform")}: {platformLabel(best)}
+            </span>
+          )}
+        </div>
+
+        {/* Aggregate row: unsupported metric = "—", never a false zero. */}
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <PostSummaryMetric icon={Eye} metric="reach" summary={summary} />
+          <PostSummaryMetric icon={Heart} metric="likes" summary={summary} />
+          <PostSummaryMetric icon={MessageCircle} metric="comments" summary={summary} />
+          <PostSummaryMetric icon={ThumbsUp} metric="commentLikes" summary={summary} />
+          <PostSummaryMetric icon={Repeat} metric="shares" summary={summary} />
+          <PostSummaryMetric icon={Bookmark} metric="saves" summary={summary} />
+          <PostSummaryMetric icon={MousePointerClick} metric="clicks" summary={summary} />
+        </div>
+
+        {expanded && (
+          <div className="mt-3 border-t border-white/5 pt-3">
+            <p className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              {t("platformBreakdown")}
+            </p>
+            <PostTargetBreakdown
+              targets={targets}
+              analyticsByTarget={analyticsByTarget}
+              postEngagements={summary.totals.engagements}
+              platformLabel={platformLabel}
+            />
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
 }
 
 /** Per-platform comparison table (desktop) and stacked cards (mobile). */
@@ -1107,77 +1184,129 @@ function PostTargetBreakdown({
   targets,
   analyticsByTarget,
   postEngagements,
+  platformLabel,
 }: {
   targets: PostTarget[];
   analyticsByTarget: Map<string, AnalyticsRecord>;
   postEngagements: number;
+  platformLabel: (platform: string) => string;
 }) {
   const t = useTranslations("analytics");
+
   return (
-    <div className="grid gap-2 sm:grid-cols-2">
+    <div className="space-y-2">
       {targets.map((target) => {
         const Icon = platformIconFor(target.platform) ?? FileText;
         const a = analyticsByTarget.get(target.id);
-        const impressions = a?.impressions ?? 0;
-        // Icon values mirror the headline cards on this page: Heart = plain
-        // `likes`, MessageCircle = plain `comments` (the same fields that feed
-        // "Total Likes" / "Total Comments"). `engagements` is a different,
-        // wider metric and would look like a wrong like count under the Heart.
-        const likes = a?.likes ?? 0;
-        const comments = a?.comments ?? 0;
-        const engagements = a?.engagements ?? 0;
-        // Share is based on the same headline metric as the post card
-        // (engagements). Guard: zero-total post → 0 %, never NaN.
-        const engagementsSupported = supportsMetric(target.platform, "engagements");
-        const sharePct =
-          engagementsSupported && postEngagements > 0
-            ? Math.round((engagements / postEngagements) * 100)
-            : null;
-        const name =
-          target.account_name?.trim() ||
-          target.platform.charAt(0).toUpperCase() + target.platform.slice(1);
+        const name = target.account_name?.trim() || platformLabel(target.platform);
+        // "—" when the platform has no engagements metric or the post total is 0.
+        const sharePct = targetShare(
+          target.platform,
+          a?.engagements ?? 0,
+          postEngagements,
+        );
+        // Existing helper only — no new query. TikTok without a handle yields
+        // null, so no link is rendered.
+        const liveUrl = buildLiveUrlInfo(target.platform, target.external_id);
+
         return (
-          <div
-            key={target.id}
-            className="flex items-center justify-between gap-2 rounded-xl bg-white/5 px-3 py-2"
-          >
-            <div className="flex min-w-0 items-center gap-2">
-              {target.avatar_url ? (
-                // Avatar pattern reused from the Posts target-account switcher.
-                <img
-                  src={target.avatar_url}
-                  alt=""
-                  className="h-4 w-4 shrink-0 rounded-full object-cover"
-                />
-              ) : (
+          <div key={target.id} className="rounded-xl bg-white/5 px-3 py-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 items-center gap-2">
                 <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
-              )}
-              <span className="truncate text-xs font-medium">{name}</span>
+                <span className="truncate text-xs font-medium">{name}</span>
+                <span className="sr-only">{platformLabel(target.platform)}</span>
+                {liveUrl && (
+                  <a
+                    href={liveUrl.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={t("openOnPlatform")}
+                    className="inline-flex items-center gap-1 text-xs text-indigo-400 transition-colors hover:text-indigo-300"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span className="hidden sm:inline">{t("openOnPlatform")}</span>
+                  </a>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                <span className="flex items-center gap-1">
+                  <Eye className="h-3 w-3" />
+                  <MetricValue
+                    platform={target.platform}
+                    metric="reach"
+                    value={a?.impressions ?? 0}
+                  />
+                </span>
+                <span className="flex items-center gap-1">
+                  <Heart className="h-3 w-3" />
+                  <MetricValue
+                    platform={target.platform}
+                    metric="likes"
+                    value={a?.likes ?? 0}
+                  />
+                </span>
+                <span className="flex items-center gap-1">
+                  <MessageCircle className="h-3 w-3" />
+                  <MetricValue
+                    platform={target.platform}
+                    metric="comments"
+                    value={a?.comments ?? 0}
+                  />
+                </span>
+                <span className="flex items-center gap-1">
+                  <ThumbsUp className="h-3 w-3" />
+                  <MetricValue
+                    platform={target.platform}
+                    metric="commentLikes"
+                    value={a?.comment_likes ?? 0}
+                  />
+                </span>
+                <span className="flex items-center gap-1">
+                  <Repeat className="h-3 w-3" />
+                  <MetricValue
+                    platform={target.platform}
+                    metric="shares"
+                    value={a?.shares ?? 0}
+                  />
+                </span>
+                <span className="flex items-center gap-1">
+                  <Bookmark className="h-3 w-3" />
+                  <MetricValue
+                    platform={target.platform}
+                    metric="saves"
+                    value={a?.saves ?? 0}
+                  />
+                </span>
+                <span className="flex items-center gap-1">
+                  <MousePointerClick className="h-3 w-3" />
+                  <MetricValue
+                    platform={target.platform}
+                    metric="clicks"
+                    value={a?.clicks ?? 0}
+                  />
+                </span>
+              </div>
             </div>
-            <div className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1">
-                <Eye className="h-3 w-3" />
-                <MetricValue platform={target.platform} metric="reach" value={impressions} />
+
+            <div className="mt-2 flex items-center gap-2">
+              <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                {t("shareColumn")}
               </span>
-              <span className="flex items-center gap-1">
-                <Heart className="h-3 w-3" />
-                <MetricValue platform={target.platform} metric="likes" value={likes} />
-              </span>
-              <span className="flex items-center gap-1">
-                <MessageCircle className="h-3 w-3" />
-                <MetricValue platform={target.platform} metric="comments" value={comments} />
-              </span>
-              <span className="flex items-center gap-1">
-                <ThumbsUp className="h-3 w-3" />
-                <MetricValue
-                  platform={target.platform}
-                  metric="commentLikes"
-                  value={a?.comment_likes ?? 0}
-                />
-              </span>
-              <span className="w-10 text-right text-indigo-400">
-                {sharePct === null ? "—" : `${sharePct} %`}
-              </span>
+              {sharePct === null ? (
+                <span className="text-xs text-muted-foreground">—</span>
+              ) : (
+                <>
+                  <div className="h-1.5 w-20 overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-indigo-500"
+                      style={{ width: `${sharePct}%` }}
+                    />
+                  </div>
+                  <span className="text-xs text-indigo-400">{sharePct} %</span>
+                </>
+              )}
             </div>
           </div>
         );

@@ -3,21 +3,21 @@
 > **Purpose**: Ready-to-paste justification paragraphs for the **Permissions & Features**
 > section of the Meta App Review (Facebook Login → Advanced Access).
 >
-> **v2.4 (this submission) adds four analytics permissions** required to render real
+> **v2.5 (this submission) requests three analytics permissions** required to render real
 > metrics for the user's own accounts:
 >
 > - `read_insights` — Facebook Page post insights (reach, clicks)
-> - `instagram_manage_insights` — Instagram media insights (reach, interactions, saves)
-> - `instagram_manage_comments` — reads **only the like counts** of the user's own Instagram
->   comments (aggregate count; no comment text, no moderation actions)
-> - `pages_read_user_content` — reads **only the like counts** of comments left by users on
->   the user's own Facebook Page posts (aggregate count; no comment text, no moderation)
+> - `instagram_manage_insights` — Instagram media insights (reach, engagements, saves)
+> - `pages_read_user_content` — reads **only the aggregate number of likes** on comments
+>   left by users under the user's own Facebook Page posts published through Postio
+>   (no comment text, no author data, no moderation)
 >
-> **Already approved in v2.1** (kept here for context):
+> **Already approved / basic scopes** (present in the Login Config, not part of this
+> review): `pages_manage_posts`, `pages_read_engagement`, `instagram_content_publish`,
+> `instagram_basic`, `pages_show_list`, `business_management`.
 >
-> - `pages_manage_posts`
-> - `pages_read_engagement`
-> - `instagram_content_publish`
+> **Not requested: `instagram_manage_comments`.** Postio therefore does **not** display
+> Instagram comment likes anywhere — the Instagram row shows "—" for that metric.
 >
 > **App**: Postio (postio-app.cz) — a web-based social media scheduler that lets creators
 > compose, schedule, and publish posts across their social networks from one dashboard.
@@ -70,9 +70,9 @@ edit the caption or remove the post without ever leaving Postio.
 edits, or deletes through the app. No follower data, no other Pages, no reading of the
 feed beyond reconciling the status of the user's own published posts.
 
-**Timestamp**: The reviewer can see **create + publish** at `[MM:SS]` (Scene 3), the **live
-proof on the Facebook Page** at `[MM:SS]` (Scene 4), the **remote edit** at `[MM:SS]`
-(Scene 5), and the **remote delete** at `[MM:SS]` (Scene 6).
+**Timestamp**: Step 5 (published post and its live Facebook copy) and Step 6 (post with a
+test comment and a like on that comment). Editing/deleting are covered by the already
+approved `pages_manage_posts` scope and are not repeated in this review.
 
 ---
 
@@ -107,9 +107,9 @@ on the post's comments** (no comment text, no authors) via
 reads user-generated content and therefore also requires `pages_read_user_content`.
 
 Facebook Page **insights** (reach, clicks) are a separate permission (`read_insights`);
-Instagram media insights are under `instagram_manage_insights`; Instagram comment like
-counts require `instagram_manage_comments`; Facebook comment like counts require
-`pages_read_user_content` — see the sections below.
+Instagram media insights are under `instagram_manage_insights`; Facebook comment like
+counts require `pages_read_user_content` — see the sections below. Instagram comment likes
+are **not displayed**, because Postio does not request `instagram_manage_comments`.
 
 The returned values are rendered in `analytics-dashboard.tsx` as:
 
@@ -128,11 +128,10 @@ Without this permission Postio would be a write-only tool with no feedback loop.
 Page posts, the aggregate count of likes on those comments, plus the status/content
 reconciliation of those same posts. No comment text or author data is stored. No follower
 lists, no individual profiles, no messages, no other Pages. Insights metrics are covered by
-`read_insights` / `instagram_manage_insights`; Instagram comment likes by
-`instagram_manage_comments`; Facebook comment likes by `pages_read_user_content`.
+`read_insights` / `instagram_manage_insights`; Facebook comment likes by
+`pages_read_user_content` (Instagram comment likes are not displayed).
 
-**Timestamp**: demonstrable at `[MM:SS]` (Scene 8 – Analytics real data) and at `[MM:SS]`
-(Scene 7 – post content in the app UI).
+**Timestamp**: Steps 7–10 of the screencast outline (Analytics and the expanded post).
 
 ---
 
@@ -154,7 +153,7 @@ the post shows as **Published** and the "Open on network" link jumps to the live
 
 **Live proof is included in the video**: after publishing, the reviewer opens the live
 Instagram Business profile in the same browser and sees the photo post with the attached
-image (Scene 10, `[MM:SS]`).
+image (Step 5). This permission is already approved; it is shown here for context.
 
 **User Experience**: One post, one click, published to Instagram right from the scheduling
 dashboard — no re-uploading, no switching tabs.
@@ -201,7 +200,9 @@ their own Page. No follower lists, no messages, no other Pages, no ads data.
 that grants Page post insights. The app does not request `ads_read`, `ads_management`, or
 any domain/App insights.
 
-**Timestamp**: `[MM:SS]` — Analytics page with real Facebook reach/clicks after Sync Analytics.
+**Timestamp**: Step 8 — the Facebook row in **By platform** shows **Total Reach** and
+**Clicks** after **Sync Analytics**; Step 9 — **Reach** selected in the **Platform
+comparison** chart.
 
 ---
 
@@ -231,45 +232,11 @@ No direct messages, no follower lists, no other accounts.
 **Why the narrower permission is sufficient**: `instagram_manage_insights` is the documented
 permission for media insights with Facebook Login; `instagram_basic` alone only returns
 profile/media content. The app does not request `instagram_manage_messages`,
-`instagram_manage_comments`, or ads permissions.
+`instagram_manage_comments`, or ads permissions. Because `instagram_manage_comments` is not
+requested, Instagram comment likes are **not displayed** (the metric shows "—").
 
-**Timestamp**: `[MM:SS]` — Analytics page with real Instagram reach/saves after Sync Analytics.
-
----
-
-## Permission: `instagram_manage_comments`
-
-### Use case (anchored in code)
-
-Postio shows the user **how many likes their Instagram comments received** — an aggregate
-number only, displayed next to the post's Reach, Likes and Comments on the Analytics card.
-
-When the user presses **Sync Analytics**, `syncAnalyticsInsights`
-(`src/app/[locale]/(dashboard)/analytics/actions.ts`) calls:
-
-```
-GET /{media_id}/comments?fields=like_count,replies.limit(100){like_count}&limit=100
-```
-
-and sums the `like_count` values of the media's comments and their replies. The result is
-stored as a single aggregate integer (`analytics.comment_likes`). Pagination follows
-`paging.next` with a safety cap.
-
-**What the app does NOT do with this permission:**
-- it never creates, deletes, hides or moderates comments;
-- it never stores comment text, usernames or author data;
-- it never replies to comments;
-- it never reads comments on media the user does not own.
-
-**Why this permission is required**: Meta requires `instagram_manage_comments` to read
-comments (and their `like_count`) on Instagram media; `instagram_basic` alone does not grant
-comment access. The app uses only the read part of the permission.
-
-**Data accessed**: read-only comment like counts for the user's own Instagram media,
-aggregated into one number. No comment content or author data.
-
-**Timestamp**: `[MM:SS]` — Analytics card showing comment likes (thumbs-up) for an
-Instagram post.
+**Timestamp**: Step 8 — the Instagram row in **By platform** shows **Total Reach** and
+**Engagements**; Step 9 — the **Platform comparison** chart with Instagram selected.
 
 ---
 
@@ -277,8 +244,10 @@ Instagram post.
 
 ### Use case (anchored in code)
 
-Postio shows the user **how many likes the comments on their Facebook Page posts received**
-— an aggregate number only, displayed next to the post's Reach, Likes and Comments.
+Postio displays **one aggregate number**: the count of likes on comments that users left
+under the user's own Facebook Page posts published through Postio. The number appears next
+to **Comment likes** in the **By platform** table and in the expanded post row in
+**Analytics**. No comment text, author names or other user data are stored or displayed.
 
 When the user presses **Sync Analytics**, `syncAnalyticsInsights`
 (`src/app/[locale]/(dashboard)/analytics/actions.ts`) calls, with the user's own Page token:
@@ -290,6 +259,10 @@ GET /{post-id}/comments?fields=like_count,comments.limit(100){like_count}&limit=
 and sums the `like_count` values of the post's comments and replies. The result is stored as
 a single aggregate integer (`analytics.comment_likes`). Pagination follows `paging.next`
 with a safety cap.
+
+**Scope**: only comments under posts the user published through Postio on their own Page.
+Instagram comment likes are **not displayed**, because Postio does not request
+`instagram_manage_comments` (the Instagram row shows "—" for that metric).
 
 **What the app does NOT do with this permission:**
 - it never creates, deletes, hides or moderates comments;
@@ -304,8 +277,8 @@ and post-level engagement, but reading **user-generated comments** on the Page r
 **Data accessed**: read-only comment like counts for the user's own Page posts, aggregated
 into one number. No comment content or author data.
 
-**Timestamp**: `[MM:SS]` — Analytics card showing comment likes (thumbs-up) for a Facebook
-post.
+**Timestamp**: Step 6 (test comment with a like), Step 8 (Facebook row in **By platform**:
+**Comment likes**), Step 10 (expanded post row in **Posts Performance**).
 
 ---
 
@@ -316,28 +289,50 @@ post.
   the user's own token.
 - No background or bulk processing. Publishing, editing, deleting and analytics reads all
   happen only on explicit, single user action.
-- End-to-end flow demonstrated in `docs/meta-review-v2.md`: connect → create → publish →
-  open live FB/IG → edit → delete → post content in UI → real engagement metrics.
+- End-to-end flow demonstrated in the screencast: connect → publish → comment with a like →
+  **Sync Analytics** → **By platform** → **Platform comparison** chart → expanded post.
 - Contact for this review: hello@postio-app.cz
 
 ---
 
 ## Screencast outline
 
-1. Sign in to Postio with the review account.
-2. Open **Accounts** and start the Facebook/Instagram connection.
-3. Show the Meta consent dialog with **"Access your Page and App Insights"**,
-   **"Access insights for the Instagram account"**, the Instagram comments permission and
-   the Page user-content permission; grant access.
-4. Show the Facebook Page and Instagram profile linked to the account.
-5. Show the post published from Postio (caption and media) and its live copy on the Page
-   and Instagram profile.
-6. Open **Analytics** and press **Sync Analytics**.
-7. Show the Facebook numbers: Reach/impressions and Clicks for the published post.
-8. Show the Instagram numbers: Reach, Engagements, Likes, Comments, Shares and Saves for
-   the published media.
-9. Show the **comment-likes** count (thumbs-up) for the Facebook and Instagram posts.
-10. Close on the same Analytics screen so the reviewer can see both sets of real values.
+1. Sign in to Postio with the review account (no permission is used here).
+2. Open **Accounts** and click **Connect** under the Facebook card. Show the Meta consent
+   dialog with **"Access your Page and App Insights"** (`read_insights`) and **"Read user
+   content on your Page"** (`pages_read_user_content`). Grant access.
+3. Connect the linked Instagram account and show **"Access insights for the Instagram
+   account"** (`instagram_manage_insights`) in the consent dialog. Grant access. (The dialog
+   also lists already-approved/basic scopes; they are not part of this review.)
+4. Show the connected test Facebook Page and Instagram profile on the **Accounts** page.
+5. Open **Posts**, show a post published through Postio and its live copy on the Page and
+   Instagram profile.
+6. On the Facebook post, show one test comment and a like on that comment. No real names or
+   personal data are visible (use test content).
+7. Open **Analytics** and press **Sync Analytics**.
+8. Show the platform chips and the **By platform** section: the Facebook row contains
+   **Total Reach**, **Clicks** and **Comment likes**; the Instagram row contains **Total
+   Reach** and **Engagements**, with **Comment likes** showing "—" (not requested).
+9. Show the **Platform comparison** chart and switch metrics (Engagements → Likes → Shares →
+   Reach).
+10. Expand a post in **Posts Performance** and show one row per platform with the account
+    name, metrics and the **Share** bar.
+11. Return to **By platform** and keep the numbers on screen so the reviewer can compare
+    them with the live Page/Instagram.
+12. Close on the Analytics page with the metrics visible.
+
+**Where each requested permission appears in the footage**
+
+- `read_insights` — Step 2 (consent row), Step 8 (Facebook **Total Reach** and **Clicks**),
+  Step 9 (**Reach** selected in the chart).
+- `instagram_manage_insights` — Step 3 (consent row), Step 8 (Instagram **Total Reach** and
+  **Engagements**), Step 9 (Instagram bar in the chart).
+- `pages_read_user_content` — Step 2 (consent row), Step 6 (comment with a like), Step 8
+  (Facebook **Comment likes**), Step 10 (expanded post row).
+
+**Test-account and privacy note**: The footage must not show third-party names or personal
+data — use a test Page, a test Instagram profile and a test commenter. No credentials are
+stored in this repository; the demo account is provided only in Meta's submission form.
 
 ---
 
@@ -355,42 +350,33 @@ post.
 **How to practise the product**
 
 1. Go to `https://postio-app.cz`, sign in with the demo credentials above.
-2. On the **Accounts** page (`/accounts`) click **Connect** under the Facebook card and
-   complete the Meta consent dialog (**Facebook Login for Business**). In the "Review
-   Postio's access request" screen the user sees and grants **all 10 requested
-   permissions**, including **"Create, edit and delete posts on your Pages"**
-   (`pages_manage_posts`). This authorizes the test Facebook Page and its linked
+2. On **Accounts** (`/accounts`) click **Connect** under the Facebook card and complete the
+   Meta consent dialog. This review requests **three permissions**; the dialog also shows
+   already-approved/basic scopes. Grant access for the test Facebook Page and its linked
    Instagram Business account.
-3. Create a post via **Posts → New Post** (`/posts/new`): choose both platforms (the FB
-   Page and the IG Business account), click **Publish now**.
-4. Open the live Page and IG profile in a second tab and watch the post appear.
-5. Edit the caption in the edit dialog and, from **Posts** (`/posts`), refresh with the
-   "**Aktualizovat na sítích**" action; then delete it. Observe the live FB page.
-6. Open **Analytics** (`/analytics`) and press **Sync Analytics** to render the metrics
-   (Reach, Engagements, Likes, Comments, Shares) and the **comment-likes** count of the
-   published posts.
+3. Connect the Instagram account and confirm **"Access insights for the Instagram account"**
+   in the consent dialog.
+4. Open **Posts** and show a post published through Postio plus its live copy on the Page
+   and Instagram profile.
+5. On the Facebook post, add one test comment and a like on that comment (test content, no
+   third-party personal data).
+6. Open **Analytics** (`/analytics`) and press **Sync Analytics**. The platform chips and
+   **By platform** section show Facebook **Total Reach**, **Clicks**, **Comment likes**;
+   Instagram **Total Reach** and **Engagements** (Comment likes shows "—"). Switch metrics
+   in **Platform comparison** and expand a post in **Posts Performance**.
 
-**Consent dialog (Facebook Login for Business) — permissions the reviewer sees and grants**
+**Permissions under review — 3**
 
-In the "Review Postio's access request" screen the user is shown exactly these 10
-permissions (Login Config `891876470597727`):
+| Permission | What is shown in the consent dialog | Where its use is visible |
+|---|---|---|
+| `read_insights` | **Access your Page and App Insights** | Analytics → **By platform** → Facebook **Total Reach** and **Clicks**; **Platform comparison** chart with Reach |
+| `instagram_manage_insights` | **Access insights for the Instagram account** | Analytics → **By platform** → Instagram **Total Reach** and **Engagements**; chart |
+| `pages_read_user_content` | **Read user content on your Page** | Facebook **Comment likes** in **By platform** and in the expanded post row |
 
-| Permission | What is shown in the consent dialog |
-|---|---|
-| `business_management` | Manage your Business |
-| `instagram_basic` | Read content on your Instagram account |
-| `instagram_manage_comments` | **Manage comments on your Instagram account** |
-| `instagram_manage_insights` | **Access insights for the Instagram account** |
-| `instagram_content_publish` | Publish posts on your behalf (Instagram) |
-| `pages_show_list` | Show your Pages |
-| `pages_read_engagement` | Pull engagement data for your Pages |
-| `pages_read_user_content` | **Read user content on your Page** |
-| `pages_manage_posts` | **Create, edit and delete posts on your Pages** |
-| `read_insights` | **Access your Page and App Insights** |
-
-(Public profile and email are additional always-on basics; Meta does not list them as a
-separate review row. Confirm the exact wording of the `instagram_manage_comments` and
-`pages_read_user_content` rows in the consent preview before submitting.)
+The same dialog also lists already-approved/basic scopes (`pages_manage_posts`,
+`pages_read_engagement`, `instagram_content_publish`, `instagram_basic`, `pages_show_list`,
+`business_management`); they are not part of this review. `instagram_manage_comments` is
+**not** requested, so Instagram comment likes are not displayed.
 
 **Verification status**
 
@@ -400,18 +386,11 @@ separate review row. Confirm the exact wording of the `instagram_manage_comments
 
 **Video – permission ↔ timestamp mapping (to fill after recording)**
 
-| Permission | Scene | Timestamp |
+| Permission | Screencast step | Timestamp |
 |---|---|---|
-| `pages_manage_posts` (publish) | Scene 3 – create & publish | `[0:00]` |
-| `pages_manage_posts` (edit on page) | Scene 5 – live edit | `[0:00]` |
-| `pages_manage_posts` (delete on page) | Scene 6 – live delete | `[0:00]` |
-| `pages_read_engagement` (post content UI) | Scene 7 – Posts list | `[0:00]` |
-| `pages_read_engagement` (post-level likes/comments) | Scene 8 – Analytics real data | `[0:00]` |
-| `pages_read_user_content` | Scene 9 – comment-likes count (Facebook) | `[0:00]` |
-| `read_insights` | Scene 8 – Facebook Reach/Clicks | `[0:00]` |
-| `instagram_manage_insights` | Scene 8 – Instagram metrics | `[0:00]` |
-| `instagram_manage_comments` | Scene 9 – comment-likes count | `[0:00]` |
-| `instagram_content_publish` | Part B – IG publish + live proof | `[0:00]` |
+| `read_insights` | Step 8 (Facebook Total Reach/Clicks) and Step 9 (Reach in chart) | `[MM:SS]` |
+| `instagram_manage_insights` | Step 8 (Instagram Total Reach/Engagements) and Step 9 (chart) | `[MM:SS]` |
+| `pages_read_user_content` | Step 6 (comment + like), Step 8 (Comment likes), Step 10 (expanded row) | `[MM:SS]` |
 
 **Demo video URL** (to paste in the submission): `https://youtube.com/...` (replace
 after upload; must be publicly viewable, 1080p, MP4, with the narrated flow above).

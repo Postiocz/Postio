@@ -3,6 +3,18 @@
 > Všechny podstatné změny v projektu Postio jsou zapisovány do tohoto souboru.
 > Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/).
 
+### 📊 Analytics podle platforem: registr metrik, filtr sítí, přehled příspěvků a graf srovnání ✅
+
+- **Kontext**: Analytics míchala čísla všech sítí dohromady a u metrik, které daná síť neposkytuje, zobrazovala falešné nuly. U příspěvku publikovaného na více sítí nebylo vidět, která síť má jaký ohlas.
+- **Změny**:
+  - ✅ **Fáze 1** – registr metrik (`metric-support.ts`) + agregace podle platforem (`aggregate-by-platform.ts`), filtr platforem (čipy), sekce **Podle platforem** (tabulka na desktopu, karty na mobilu), stavy číslo / `—` / „připravuje se“ a tooltipy u karet.
+  - ✅ **Fáze 2** – Posts Performance: čipy sítí u příspěvku, vždy rozbalitelné per-platform řádky (ikona sítě, účet, reach, lajky, komentáře, lajky komentářů, sdílení, uložení, kliknutí, podíl), odznak **Nejlepší síť** a odkaz **Otevřít na síti** přes existující `live-url.ts`.
+  - ✅ **Fáze 3** – graf **Srovnání platforem** s přepínačem engagements / lajky / komentáře / sdílení / reach; nepodporované metriky bez sloupce s popiskem `—`, „soon“ sítě se nezobrazují.
+  - ✅ Podklady pro App Review: 3 oprávnění (`read_insights`, `instagram_manage_insights`, `pages_read_user_content`), 12krokový screencast outline s mapováním oprávnění; Instagram comment likes se nezobrazují (`instagram_manage_comments` nežádáme).
+  - ✅ i18n cs/en/uk, mobilní zobrazení bez širokých tabulek, unit testy čisté logiky.
+- **Ověření**: `npx tsc --noEmit` ✅, `npx vitest run` 139/139 ✅, `npm run build` ✅ (1 existující NFT warning).
+- **Poznámka**: Meta oprávnění mají zatím pouze Standard Access; Advanced Access se žádá přes App Review a není schválený.
+
 ### 🛡️ Meta: příprava insights oprávnění (read_insights, instagram_manage_insights), ruční sync bez throttlu, ochrana před falešnými nulami ✅
 
 - **Kontext**: Analytika u Facebooku zapisovala falešné nuly, když se engagement nepodařilo načíst, a ruční „Sync Analytics" byl blokovaný 60minutovým throttlem. Pro insights chyběly scopes `read_insights` a `instagram_manage_insights`.
@@ -94,8 +106,3 @@
 - **Ověření**: `npx tsc --noEmit` ✅ (0 chyb), JSON validní ve 3 localech, klíč `dashboard.loading` přítomen ve všech.
 - **Následující krok**: detekce jazyka z prohlížeče (Accept-Language) v `middleware.ts` – root `/` dnes redirectuje natvrdo do `/cs`.
 
-### 🐛 Fix: Vercel build ERESOLVE – @types/node ^20 → ^22 ✅
-
-- **Kontext**: `vercel build` na větvi `feature/tiktok-direct-post-ux` selhal při `npm install` chybou ERESOLVE – `vitest@5.0.3` (přidaný pro testy) deklaruje peerOptional `@types/node@"^22.0.0 || >=24.0.0"`, projekt měl `"@types/node": "^20"`.
-- **Změny**: `package.json` – `"@types/node": "^20"` → `"^22"`; `package-lock.json` regenerován (`@types/node@22.20.5`).
-- **Ověření**: `npm install` čistý (žádný ERESOLVE), `npm run test` → vitest 5.0.3, 25/25 ✅, `npx tsc --noEmit` ✅ (0 chyb).
